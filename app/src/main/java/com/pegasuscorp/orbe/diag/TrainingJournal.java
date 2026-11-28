@@ -130,6 +130,21 @@ public final class TrainingJournal {
         }
     }
 
+    /**
+     * D'où vient la réponse du tour (chemin de discussion). {@code path} : banque, reformule,
+     * idee_brute, libre, tache, factuel, complet, passe_sans_souvenir ; {@code details} :
+     * zone, entrée de banque, score, web, souvenirs, sortie brute du LLM si elle a été changée.
+     * Sans ça, une réponse à côté ne dit pas si c'est la banque, le garde-fou ou le modèle.
+     */
+    public static void noteSource(String path, JSONObject details) {
+        synchronized (LOCK) {
+            if (turn == null || path == null) return;
+            JSONObject s = details != null ? copy(details) : new JSONObject();
+            put(s, "path", path);
+            put(turn, "source", s);
+        }
+    }
+
     /** Précise si le prochain outil vient du routeur local (true) ou du LLM (false). */
     public static void noteRouting(boolean localRouter) {
         synchronized (LOCK) { nextToolLocalRouter = localRouter; }

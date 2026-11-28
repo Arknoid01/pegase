@@ -278,6 +278,11 @@ public final class LocalLlmServer {
      * Moteur qui répond réellement (pour l'étiquette sous les réponses et le journal) :
      * le Nord distant, LiteRT (E2B) ou llama-server local ({@link #MODEL_LABEL}).
      */
+    /** Vrai si la dernière mise en route a choisi le serveur distant (le PC). */
+    public boolean isRemoteActive() {
+        return remoteActive;
+    }
+
     public String engineLabel() {
         if (remoteActive) return remoteModel != null && remoteModel.startsWith("qwen3.5-9b")
                 ? "PC · Qwen 3.5 9B" : "Distant · " + (remoteModel != null ? remoteModel : "?");

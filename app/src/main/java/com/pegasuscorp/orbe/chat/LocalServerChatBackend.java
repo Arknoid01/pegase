@@ -236,6 +236,7 @@ public final class LocalServerChatBackend implements ChatBackend {
                 }
                 if ("forte".equals(cb.zone) && !cb.reply.isEmpty()) {
                     lastWebQuery = null;
+                    journalSource("banque", cb, null);
                     return cb.reply;
                 }
             }
@@ -301,6 +302,7 @@ public final class LocalServerChatBackend implements ChatBackend {
             Log.i(TAG, "passé commun sans souvenir : réponse honnête sans E2B");
             String honest = NO_TRACE_REPLIES[(int) (System.nanoTime() % NO_TRACE_REPLIES.length)];
             if (bot != null) bot.rememberSpoken(honest);
+            journalSource("passe_sans_souvenir", cb, null);
             return honest;
         }
         boolean emotional = !shortVoice && looksEmotionalTurn(user);
@@ -373,8 +375,11 @@ public final class LocalServerChatBackend implements ChatBackend {
         } else {
             u.append(user);
         }
-        // Réflexion courte écrite par Gemma avant sa réponse (affichée dans le bloc 💭).
-        u.append(THOUGHT_PROMPT);
+        // Réflexion écrite par le modèle avant sa réponse (affichée dans le bloc 💭) :
+        // une phrase pour Gemma (téléphone), un vrai petit monologue pour Qwen (PC, plus rapide).
+        final boolean pc = server.isRemoteActive();
+        final int maxThought = pc ? ThoughtSplit.MAX_THOUGHT_CHARS_PC : ThoughtSplit.MAX_THOUGHT_CHARS;
+        u.append(pc ? THOUGHT_PROMPT_PC : THOUGHT_PROMPT);
         if (lastRole.equals("user")) {
             JSONObject prev = msgs.getJSONObject(msgs.length() - 1);
             prev.put("content", prev.getString("content") + "\n" + u);
@@ -391,7 +396,7 @@ public final class LocalServerChatBackend implements ChatBackend {
                 .put("max_tokens", (reformulate ? ChatbotVoice.MAX_TOKENS_IDEES
                         : task ? ChatbotVoice.MAX_TOKENS_TACHE
                         : shortVoice && web == null ? ChatbotVoice.MAX_TOKENS_LIBRE
-                        : maxReplyTokens(user, web != null)) + THOUGHT_TOKENS)
+                        : maxReplyTokens(user, web != null)) + (pc ? THOUGHT_TOKENS_PC : THOUGHT_TOKENS))
                 .put("id_slot", LocalLlmServer.CHAT_SLOT)
                 .put("cache_prompt", true)
                 .put("chat_template_kwargs", new JSONObject().put("enable_thinking", false));
@@ -406,7 +411,7 @@ public final class LocalServerChatBackend implements ChatBackend {
         String full;
         try {
         full = server.chatStream(body, REPLY_TIMEOUT_MS, acc -> {
-            ThoughtSplit sp = ThoughtSplit.of(acc, false);
+            ThoughtSplit sp = ThoughtSplit.of(acc, false, maxThought);
             if (!sp.thought.equals(lastThought[0])) {
                 lastThought[0] = sp.thought;
                 com.pegasuscorp.orbe.ui.ThinkingSteps.live(sp.thought);
@@ -419,7 +424,7 @@ public final class LocalServerChatBackend implements ChatBackend {
         } finally {
             LocalLlmServer.reasoningListener = null;
         }
-        ThoughtSplit finalSplit = ThoughtSplit.of(full, true);
+        ThoughtSplit finalSplit = ThoughtSplit.of(full, true, maxThought);
         String qwenThought = server.lastReasoning == null ? "" : server.lastReasoning.trim();
         benchThought = qwenThought.isEmpty() ? finalSplit.thought : qwenThought;
         com.pegasuscorp.orbe.ui.ThinkingSteps.liveDone(benchThought);
@@ -460,7 +465,33 @@ public final class LocalServerChatBackend implements ChatBackend {
             bot.rememberSpoken(out);
         }
         if (out.isEmpty()) throw new IllegalStateException("réponse vide");
+        try {
+            JSONObject src = new JSONObject()
+                    .put("web", web != null)
+                    .put("souvenirs", memories != null)
+                    .put("prompt", shortVoice ? "court" : "complet");
+            if (cb == null && !factualBypass) src.put("chatbot", bot == null ? "non_consulte" : "aucun");
+            if (!out.equals(benchRaw)) src.put("brut_llm", clip(benchRaw));
+            journalSource(benchGuard ? "idee_brute" : reformulate ? "reformule" : task ? "tache"
+                    : factualBypass ? "factuel" : cb != null ? "libre" : "complet", cb, src);
+        } catch (Exception ignored) {
+        }
         return out;
+    }
+
+    /** Chemin de la réponse vers le journal d'entraînement (banque, reformulation, libre…). */
+    private static void journalSource(String path, ChatbotEngine.Decision cb, JSONObject extra) {
+        try {
+            JSONObject d = extra != null ? extra : new JSONObject();
+            if (cb != null) {
+                d.put("zone", cb.zone).put("entree", cb.source)
+                        .put("score", Math.round(cb.score * 100) / 100.0);
+                if (!cb.ideas.isEmpty()) d.put("idee", clip(cb.ideas.get(0)));
+                if (cb.task) d.put("demande_de_travail", true);
+            }
+            com.pegasuscorp.orbe.diag.TrainingJournal.noteSource(path, d);
+        } catch (Exception ignored) {
+        }
     }
 
     /** Passé commun : décisions, étapes, « où on en était » (texte sans accents, minuscules). */
@@ -554,6 +585,20 @@ public final class LocalServerChatBackend implements ChatBackend {
             + "</pensée> Grosse journée ? Repose-toi bien.";
     /** Place pour la pensée (~25-35 jetons). */
     static final int THOUGHT_TOKENS = 48;
+
+    /**
+     * Qwen 3.5 9B sur le PC (≈15 jetons/s) : la vraie réflexion du modèle est trop longue
+     * (≈2 min, en anglais) ; à la place, un monologue intérieur court, en français, pour l'immersion.
+     */
+    static final String THOUGHT_PROMPT_PC = "\n\nFormat obligatoire : commence TOUJOURS par <pensée>ton "
+            + "monologue intérieur, 2 à 4 phrases courtes à la première personne, spontané et familier, "
+            + "comme une vraie pensée qui passe : ce qui te frappe dans son message, ce que tu sais déjà "
+            + "ou ce que ta recherche a donné, puis comment tu vas t'y prendre. Pas de jargon ni d'analyse "
+            + "de psy</pensée>, puis écris ta réponse, avec tes propres mots (ne reprends jamais l'exemple). "
+            + "Exemple de pensée seulement : <pensée>Tiens, encore une question sur les volcans, il est à "
+            + "fond dedans en ce moment. Je connais la réponse, pas besoin de chercher. Je vais faire court "
+            + "et glisser un détail marrant.</pensée>";    /** Place pour le monologue (~60-110 jetons). */
+    static final int THOUGHT_TOKENS_PC = 140;
 
     /** « cherche… », « sur internet » : demande explicite. */
     private static final Pattern WEB_EXPLICIT = Pattern.compile(

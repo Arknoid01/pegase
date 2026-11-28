@@ -284,14 +284,14 @@ public final class IntentDetector {
                 || fold.contains("liste mes fichiers") || fold.contains("liste des fichiers");
     }
 
-    /** « comment tu vas », bilan de traces, auto-diagnostic. */
+    /**
+     * Bilan de traces, auto-diagnostic. « Comment ça va ? » / « comment tu vas ? » n'en font
+     * PLUS partie : c'est une salutation, la conversation est l'usage principal (journal du
+     * 2026-11-28 : « Coucou, comment ça va ? » → bilan technique des traces).
+     */
     public static boolean looksLikeDiag(String fold) {
         if (fold == null || fold.isEmpty()) return false;
-        return fold.contains("comment tu vas")
-                || fold.contains("comment ca va")
-                || fold.contains("comment vas tu")
-                || fold.contains("tu vas bien")
-                || fold.contains("analyse tes traces")
+        return fold.contains("analyse tes traces")
                 || fold.contains("analyse ta trace")
                 || fold.contains("bilan de session")
                 || fold.contains("bilan de la session")
@@ -306,8 +306,6 @@ public final class IntentDetector {
                 || fold.contains("probleme avec")
                 || fold.contains("eu un probleme")
                 || fold.contains("tu as quelque chose")
-                || fold.contains("comment va tu")
-                || fold.contains("comment vas tu")
                 || fold.contains("probleme cette semaine")
                 || fold.contains("problemes cette semaine")
                 || fold.contains("bilan de la semaine")

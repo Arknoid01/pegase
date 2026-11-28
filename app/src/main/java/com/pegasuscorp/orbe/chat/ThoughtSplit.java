@@ -8,6 +8,8 @@ package com.pegasuscorp.orbe.chat;
 public final class ThoughtSplit {
 
     public static final int MAX_THOUGHT_CHARS = 320;
+    /** Qwen sur le PC : monologue intérieur plus riche (2 à 4 phrases). */
+    public static final int MAX_THOUGHT_CHARS_PC = 700;
     private static final String[] OPEN = {"<pensée>", "<pensee>", "<Pensée>"};
     private static final String[] CLOSE = {"</pensée>", "</pensee>", "</Pensée>"};
 
@@ -24,6 +26,10 @@ public final class ThoughtSplit {
 
     /** @param fin vrai pour le texte final (plus rien n'arrivera). */
     public static ThoughtSplit of(String acc, boolean fin) {
+        return of(acc, fin, MAX_THOUGHT_CHARS);
+    }
+
+    public static ThoughtSplit of(String acc, boolean fin, int maxThoughtChars) {
         String s = acc == null ? "" : acc;
         String t = s.replaceFirst("^\\s+", "");
         if (t.isEmpty()) return new ThoughtSplit("", "", !fin);
@@ -40,7 +46,7 @@ public final class ThoughtSplit {
             if (i >= 0 && (close < 0 || i < close)) { close = i; closeLen = c.length(); }
         }
         if (close < 0) {
-            if (fin || rest.length() > MAX_THOUGHT_CHARS) {
+            if (fin || rest.length() > maxThoughtChars) {
                 return new ThoughtSplit("", rest.trim(), false);   // jamais refermée : tout est réponse
             }
             // Fin de balise en cours d'arrivée (« </pen ») : on ne l'affiche pas.
@@ -50,7 +56,7 @@ public final class ThoughtSplit {
         }
         String pensee = rest.substring(0, close).trim();
         String reponse = rest.substring(close + closeLen).trim();
-        if (pensee.length() > MAX_THOUGHT_CHARS) {
+        if (pensee.length() > maxThoughtChars) {
             return new ThoughtSplit("", (pensee + " " + reponse).trim(), false);
         }
         return new ThoughtSplit(pensee, reponse, false);
