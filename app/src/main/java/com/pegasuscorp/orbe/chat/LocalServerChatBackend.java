@@ -247,6 +247,11 @@ public final class LocalServerChatBackend implements ChatBackend {
                     + " n'est pas installé (Réglages → Cerveau)");
         }
         if (!server.ensureStarted()) throw new IllegalStateException("démarrage impossible");
+        // Vraies étapes : où je réfléchis (PC / téléphone, réveil demandé), indices du moment.
+        String engineStep = pensee.engine(server.isRemoteActive(), server.wakeRequestedLast);
+        if (engineStep != null) com.pegasuscorp.orbe.ui.ThinkingSteps.post(engineStep);
+        String contextStep = pensee.context(user, java.util.Calendar.getInstance());
+        if (contextStep != null) com.pegasuscorp.orbe.ui.ThinkingSteps.post(contextStep);
 
         // L'historique fourni se termine par le tour utilisateur en cours : on le remplace
         // par userMessage (qui peut porter des consignes internes).
@@ -297,7 +302,7 @@ public final class LocalServerChatBackend implements ChatBackend {
         String memories = social || (reformulate && !pastQ)
                 || (shortVoice && !pastQ && !ASKS_MEMORY.matcher(user).find())
                 ? null : memoriesFor(user);
-        if (memories != null) com.pegasuscorp.orbe.ui.ThinkingSteps.post(pensee.memories());
+        if (memories != null) com.pegasuscorp.orbe.ui.ThinkingSteps.post(pensee.memoriesFound(memories));
         if (pastQ && memories == null && web == null) {
             Log.i(TAG, "passé commun sans souvenir : réponse honnête sans E2B");
             String honest = NO_TRACE_REPLIES[(int) (System.nanoTime() % NO_TRACE_REPLIES.length)];
@@ -379,7 +384,8 @@ public final class LocalServerChatBackend implements ChatBackend {
         // une phrase pour Gemma (téléphone), un vrai petit monologue pour Qwen (PC, plus rapide).
         final boolean pc = server.isRemoteActive();
         final int maxThought = pc ? ThoughtSplit.MAX_THOUGHT_CHARS_PC : ThoughtSplit.MAX_THOUGHT_CHARS;
-        u.append(pc ? THOUGHT_PROMPT_PC : THOUGHT_PROMPT);
+        u.append(pc ? ThoughtPrompt.forPc(new java.util.Random(), java.util.Calendar.getInstance(),
+                lastAssistant, memories) : THOUGHT_PROMPT);
         if (lastRole.equals("user")) {
             JSONObject prev = msgs.getJSONObject(msgs.length() - 1);
             prev.put("content", prev.getString("content") + "\n" + u);
@@ -586,19 +592,9 @@ public final class LocalServerChatBackend implements ChatBackend {
     /** Place pour la pensée (~25-35 jetons). */
     static final int THOUGHT_TOKENS = 48;
 
-    /**
-     * Qwen 3.5 9B sur le PC (≈15 jetons/s) : la vraie réflexion du modèle est trop longue
-     * (≈2 min, en anglais) ; à la place, un monologue intérieur court, en français, pour l'immersion.
-     */
-    static final String THOUGHT_PROMPT_PC = "\n\nFormat obligatoire : commence TOUJOURS par <pensée>ton "
-            + "monologue intérieur, 2 à 4 phrases courtes à la première personne, spontané et familier, "
-            + "comme une vraie pensée qui passe : ce qui te frappe dans son message, ce que tu sais déjà "
-            + "ou ce que ta recherche a donné, puis comment tu vas t'y prendre. Pas de jargon ni d'analyse "
-            + "de psy</pensée>, puis écris ta réponse, avec tes propres mots (ne reprends jamais l'exemple). "
-            + "Exemple de pensée seulement : <pensée>Tiens, encore une question sur les volcans, il est à "
-            + "fond dedans en ce moment. Je connais la réponse, pas besoin de chercher. Je vais faire court "
-            + "et glisser un détail marrant.</pensée>";    /** Place pour le monologue (~60-110 jetons). */
+    /** Monologue intérieur de Qwen sur le PC (consigne : {@link ThoughtPrompt}), ~60-110 jetons. */
     static final int THOUGHT_TOKENS_PC = 140;
+
 
     /** « cherche… », « sur internet » : demande explicite. */
     private static final Pattern WEB_EXPLICIT = Pattern.compile(

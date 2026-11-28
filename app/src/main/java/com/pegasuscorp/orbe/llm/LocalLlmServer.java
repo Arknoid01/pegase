@@ -83,6 +83,8 @@ public final class LocalLlmServer {
     // Relais de réveil (Nord à la maison) : POST <wake_url>/reveil → paquet magique au PC.
     private static final String KEY_WAKE_URL = "wake_url";
     private volatile long lastWakeMs = 0;
+    /** Vrai si la dernière mise en route a trouvé le PC endormi et demandé son réveil. */
+    public volatile boolean wakeRequestedLast = false;
     /** Réflexion de la dernière réponse en flux (Qwen « reasoning_content »), ou vide. */
     public volatile String lastReasoning = "";
     /** Reçoit la réflexion accumulée pendant le flux (facultatif, pour l'affichage). */
@@ -494,6 +496,7 @@ public final class LocalLlmServer {
      */
     public synchronized boolean ensureStarted() {
         touch();
+        wakeRequestedLast = false;
         String rUrl = getRemoteUrl(app);
         if (rUrl != null) {
             if (remoteHealthy(rUrl)) {
@@ -504,6 +507,7 @@ public final class LocalLlmServer {
                 return true;
             }
             Log.w(TAG, "serveur distant injoignable, repli sur le modèle local");
+            wakeRequestedLast = getWakeUrl(app) != null;
             requestWake();
         }
         remoteActive = false;
