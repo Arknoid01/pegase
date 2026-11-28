@@ -78,6 +78,15 @@ public final class LocalLlmServer {
     private volatile boolean remoteActive = false;
     private volatile String remoteBase = null;
     private volatile String remoteKey = null;
+    /** Modèle annoncé par le serveur distant (/health « model »), pour l'étiquette. */
+    private volatile String remoteModel = null;
+    // Relais de réveil (Nord à la maison) : POST <wake_url>/reveil → paquet magique au PC.
+    private static final String KEY_WAKE_URL = "wake_url";
+    private volatile long lastWakeMs = 0;
+    /** Réflexion de la dernière réponse en flux (Qwen « reasoning_content »), ou vide. */
+    public volatile String lastReasoning = "";
+    /** Reçoit la réflexion accumulée pendant le flux (facultatif, pour l'affichage). */
+    public static volatile java.util.function.Consumer<String> reasoningListener;
     private long litertHandle = 0;
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private Process process;
@@ -128,6 +137,41 @@ public final class LocalLlmServer {
     public static String getRemoteKey(Context ctx) {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString(KEY_REMOTE_KEY, "");
+    }
+
+    public static String getWakeUrl(Context ctx) {
+        String u = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_WAKE_URL, "");
+        return u == null || u.trim().isEmpty() ? null : u.trim().replaceAll("/+$", "");
+    }
+
+    /** Tableau de bord du PC (servi par le pont), avec la clé ; null si pas de serveur distant. */
+    public static String dashboardUrl(Context ctx) {
+        String u = getRemoteUrl(ctx);
+        if (u == null) return null;
+        return u + "/panneau?cle=" + android.net.Uri.encode(getRemoteKey(ctx));
+    }
+
+    /**
+     * PC injoignable : demande au relais (Nord) de le réveiller, au plus une fois par minute,
+     * sans bloquer. La réponse en cours part sur le modèle local ; les suivantes iront au PC.
+     */
+    private void requestWake() {
+        String w = getWakeUrl(app);
+        long now = System.currentTimeMillis();
+        if (w == null || now - lastWakeMs < 60_000) return;
+        lastWakeMs = now;
+        final String key = getRemoteKey(app);
+        new Thread(() -> {
+            try {
+                Map<String, String> h = new HashMap<>();
+                h.put("Authorization", "Bearer " + key);
+                JSONObject r = HttpJson.postJson(w + "/reveil", h, new JSONObject(), 2_000, 4_000);
+                Log.i(TAG, "réveil du PC demandé : " + r);
+            } catch (Exception e) {
+                Log.w(TAG, "relais de réveil injoignable : " + e.getMessage());
+            }
+        }, "orbe-wake").start();
     }
 
     /** URL vide ou null = serveur distant désactivé (repli local seul). */
@@ -235,7 +279,8 @@ public final class LocalLlmServer {
      * le Nord distant, LiteRT (E2B) ou llama-server local ({@link #MODEL_LABEL}).
      */
     public String engineLabel() {
-        if (remoteActive) return "Nord · Gemma 4 E4B";
+        if (remoteActive) return remoteModel != null && remoteModel.startsWith("qwen3.5-9b")
+                ? "PC · Qwen 3.5 9B" : "Distant · " + (remoteModel != null ? remoteModel : "?");
         if (usesLitert()) return "LiteRT · Gemma 4 E2B";
         return "llama · " + MODEL_LABEL;
     }
@@ -425,9 +470,11 @@ public final class LocalLlmServer {
         }
     }
 
-    private static boolean remoteHealthy(String url) {
+    private boolean remoteHealthy(String url) {
         try {
             JSONObject h = HttpJson.get(url + "/health", null, 1500, 1500);
+            String m = h.optString("model", "");
+            remoteModel = m.isEmpty() ? null : m;
             return "ok".equals(h.optString("status"));
         } catch (Exception e) {
             return false;
@@ -452,6 +499,7 @@ public final class LocalLlmServer {
                 return true;
             }
             Log.w(TAG, "serveur distant injoignable, repli sur le modèle local");
+            requestWake();
         }
         remoteActive = false;
         remoteBase = null;
@@ -629,6 +677,7 @@ public final class LocalLlmServer {
     public String chatStream(JSONObject body, int readTimeoutMs,
             java.util.function.Consumer<String> onText) throws Exception {
         touch();
+        lastReasoning = "";
         if (usesLitert() && !remoteActive) {
             try { return litertStream(body, readTimeoutMs, onText); } finally { touch(); }
         }
@@ -652,6 +701,7 @@ public final class LocalLlmServer {
             int code = c.getResponseCode();
             if (code / 100 != 2) throw new java.io.IOException("llama-server HTTP " + code);
             StringBuilder acc = new StringBuilder();
+            StringBuilder think = new StringBuilder();
             try (BufferedReader r = new BufferedReader(new InputStreamReader(
                     c.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
@@ -664,7 +714,17 @@ public final class LocalLlmServer {
                     org.json.JSONArray ch = ev.optJSONArray("choices");
                     if (ch == null || ch.length() == 0) continue;
                     JSONObject delta = ch.getJSONObject(0).optJSONObject("delta");
-                    String piece = delta != null ? delta.optString("content", "") : "";
+                    String thought = delta != null && !delta.isNull("reasoning_content")
+                            ? delta.optString("reasoning_content", "") : "";
+                    if (!thought.isEmpty()) {
+                        think.append(thought);
+                        lastReasoning = think.toString();
+                        touch();
+                        java.util.function.Consumer<String> rl = reasoningListener;
+                        if (rl != null) rl.accept(lastReasoning);
+                        continue;
+                    }
+                    String piece = delta != null && !delta.isNull("content") ? delta.optString("content", "") : "";
                     if (piece.isEmpty() || "null".equals(piece)) continue;
                     acc.append(piece);
                     touch();

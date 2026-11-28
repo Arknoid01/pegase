@@ -36,6 +36,8 @@ public final class ConversationChatAdapter extends RecyclerView.Adapter<Recycler
 
     /** Vrai si le dernier élément est la réponse de Pégase en cours d'écriture. */
     private boolean liveLast = false;
+    /** La discussion règle déjà la cadence d'écriture (TypewriterPacer). */
+    static final boolean PACED_UPSTREAM = true;
 
     public void submit(List<PegaseInterfaceData.ChatMessageUi> messages) {
         submit(messages, false);
@@ -271,6 +273,29 @@ public final class ConversationChatAdapter extends RecyclerView.Adapter<Recycler
                 body.setText(full);
                 return;
             }
+            // Le rythme est déjà donné en amont (TypewriterPacer de la discussion) : ici on affiche
+            // tel quel, sans 2e animation, et on ne suit le bas que si l'utilisateur y est déjà
+            // (2026-11-27 : deux animations + défilement forcé = sauts et clignotements).
+            if (PACED_UPSTREAM) {
+                arrivals.clear();
+                RecyclerView rv0 = itemView.getParent() instanceof RecyclerView
+                        ? (RecyclerView) itemView.getParent() : null;
+                boolean suivre = rv0 != null && rv0.getScrollState() == RecyclerView.SCROLL_STATE_IDLE
+                        && !rv0.canScrollVertically(1);
+                shownFull = full;
+                shownLen = full.length();
+                shownF = shownLen;
+                body.setText(full);
+                if (suivre) {
+                    body.post(() -> {
+                        if (!(itemView.getParent() instanceof RecyclerView)) return;
+                        RecyclerView rv = (RecyclerView) itemView.getParent();
+                        int over = itemView.getBottom() - (rv.getHeight() - rv.getPaddingBottom());
+                        if (over > 0) rv.scrollBy(0, over);
+                    });
+                }
+                return;
+            }
             String cut = wholeWords(full);
             if (!cut.startsWith(shownFull)) {
                 // nouveau message dans cette vue : repartir de zéro
@@ -305,7 +330,13 @@ public final class ConversationChatAdapter extends RecyclerView.Adapter<Recycler
                 copyToClipboard(v.getContext(), msg.text);
                 return true;
             });
+            com.pegasuscorp.orbe.iface.ThoughtStore.Thought thought =
+                    com.pegasuscorp.orbe.iface.ThoughtStore.find(msg.text);
             String summary = toolsSummary(card);
+            if (thought != null) {
+                summary = "💭 Réflexion · " + thought.seconds + " s " + (isExpanded ? "▾" : "▸")
+                        + (summary.isEmpty() ? "" : "   " + summary);
+            }
             toolsSummary.setVisibility(summary.isEmpty() ? View.GONE : View.VISIBLE);
             toolsSummary.setText(summary);
             toolsSummary.setOnClickListener(v -> onToggle.run());
@@ -317,10 +348,15 @@ public final class ConversationChatAdapter extends RecyclerView.Adapter<Recycler
 
             if (isExpanded) {
                 panel.setVisibility(View.VISIBLE);
+                String penseeTexte = thought != null ? "💭 " + thought.text + "\n\n" : "";
                 if (card != null) {
-                    panel.setText(card.formatPanel());
+                    panel.setText(penseeTexte + card.formatPanel());
                     panel.setTextColor(itemView.getResources().getColor(
                             hallu ? R.color.orbe_warn : R.color.orbe_text_muted, null));
+                } else if (thought != null) {
+                    panel.setText("💭 " + thought.text);
+                    panel.setTextColor(itemView.getResources().getColor(
+                            R.color.orbe_text_muted, null));
                 } else {
                     panel.setText("Pas encore de carte de raisonnement pour ce message.\n"
                             + "Les nouvelles réponses après mise à jour affichent ici "

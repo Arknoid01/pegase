@@ -347,6 +347,18 @@ public class DiscussionFragment extends Fragment {
     public void onDestroyView() {
         paceHandler.removeCallbacks(paceTick);
         paceRunning = false;
+        // Discussion fermée pendant que la réponse s'écrivait : on la termine pour de bon, sinon
+        // l'envoi reste « en cours » (« Pégase réfléchit… » affiché sans message, bug 2026-11-27).
+        if (pacer.isFinal() && pacer.isActive()) {
+            if (!pendingThought.isEmpty()) {
+                ThoughtStore.put(pacer.target(), pendingThought, pendingThoughtSeconds);
+                pendingThought = "";
+            }
+            pacer.reset();
+            livePartialText = "";
+            PegaseWakeController.setAssistantThinking(false);
+            if (viewModel != null) viewModel.setChatSending(false);
+        }
         if (visualStateListener != null) {
             PegaseVisualStateHub.removeListener(visualStateListener);
             visualStateListener = null;
@@ -448,12 +460,49 @@ public class DiscussionFragment extends Fragment {
     private String livePartialText = "";
 
     /** Vraies étapes de réflexion (chatbot, web, souvenirs, modèle) → ligne de réflexion. */
-    private final com.pegasuscorp.orbe.ui.ThinkingSteps.Listener stepListener = step -> runOnUi(() -> {
-        if (!isAdded() || thinkingView == null) return;
-        if (host != null && !host.isDiscussionTabVisible()) return;
-        PegaseWakeController.setAssistantThinking(true);
-        thinkingView.onStep(step);
-    });
+    private final com.pegasuscorp.orbe.ui.ThinkingSteps.Listener stepListener =
+            new com.pegasuscorp.orbe.ui.ThinkingSteps.Listener() {
+        // Seulement pendant un message tapé ici : le vocal, les tâches de fond et les bancs de
+        // test ne doivent pas ouvrir un bloc que personne ne refermera.
+        private boolean ok() {
+            return isAdded() && thinkingView != null
+                    && (host == null || host.isDiscussionTabVisible())
+                    && viewModel != null && viewModel.isChatSending();
+        }
+
+        @Override public void onStep(String step) {
+            runOnUi(() -> { if (ok()) { touchWatchdog(); thinkingView.onStep(step); } });
+        }
+
+        @Override public void onLiveThought(String partial) {
+            runOnUi(() -> { if (ok()) { touchWatchdog(); thinkingView.onLiveThought(partial); } });
+        }
+
+        @Override public void onLiveThoughtDone(String full) {
+            runOnUi(() -> { if (ok()) thinkingView.onLiveThoughtDone(full); });
+        }
+    };
+
+    /** Garde-fou : « en cours » sans aucun signe de vie pendant 4 min → on remet à zéro. */
+    private static final long WATCHDOG_MS = 4 * 60_000L;
+    private final Runnable watchdog = this::onWatchdog;
+
+    private void onWatchdog() {
+        if (viewModel == null || !viewModel.isChatSending()) return;
+        android.util.Log.w("DiscussionFragment", "envoi resté en cours sans réponse : remise à zéro");
+        paceHandler.removeCallbacks(paceTick);
+        paceRunning = false;
+        pacer.reset();
+        livePartialText = "";
+        PegaseWakeController.setAssistantThinking(false);
+        if (thinkingView != null && isAdded()) thinkingView.onComplete();
+        finishTextChatReply();
+    }
+
+    private void touchWatchdog() {
+        paceHandler.removeCallbacks(watchdog);
+        paceHandler.postDelayed(watchdog, WATCHDOG_MS);
+    }
 
     /** Écriture à cadence régulière de la réponse (morceaux du modèle ou bloc entier). */
     private final TypewriterPacer pacer = new TypewriterPacer();
@@ -472,10 +521,18 @@ public class DiscussionFragment extends Fragment {
                 pacer.tick(System.nanoTime());
                 pacer.holdStart();
             } else if (pacer.tick(System.nanoTime())) {
-                if (livePartialText.isEmpty() && thinkingView != null) thinkingView.onComplete();
+                boolean premier = livePartialText.isEmpty();
+                if (premier && thinkingView != null) {
+                    // La pensée se replie : on la garde pour l'afficher sous 🔍.
+                    pendingThought = thinkingView.thoughtText();
+                    pendingThoughtSeconds = thinkingView.thoughtSeconds();
+                    thinkingView.onComplete();
+                }
                 livePartialText = pacer.shown();
                 if (!conversationAdapter.updateLive(livePartialText)) refreshConversationIfNeeded();
-                scrollConversationToEnd();
+                // Défilement : seulement à l'apparition de la bulle ; ensuite la bulle suit le bas
+                // d'elle-même si l'utilisateur n'a pas remonté le fil.
+                if (premier) scrollConversationToEnd();
             }
             if (pacer.isDone()) {
                 finishPacedReply();
@@ -491,8 +548,15 @@ public class DiscussionFragment extends Fragment {
         paceHandler.postDelayed(paceTick, 16);
     }
 
+    private String pendingThought = "";
+    private int pendingThoughtSeconds = 0;
+
     /** Réponse finale entièrement écrite : on remet le fil normal (message enregistré). */
     private void finishPacedReply() {
+        if (!pendingThought.isEmpty()) {
+            ThoughtStore.put(pacer.target(), pendingThought, pendingThoughtSeconds);
+            pendingThought = "";
+        }
         pacer.reset();
         livePartialText = "";
         lastConversationText = "";
@@ -1279,6 +1343,7 @@ public class DiscussionFragment extends Fragment {
             pacer.reset();
             livePartialText = "";
         }
+        touchWatchdog();
         PegaseSession.get(ctx).send(text, textSessionObserver());
         lastConversationText = "";
         refreshConversationIfNeeded();
@@ -1321,6 +1386,7 @@ public class DiscussionFragment extends Fragment {
                     if (!isAdded() || conversationAdapter == null) return;
                     if (host != null && !host.isDiscussionTabVisible()) return;
                     // Pas d'affichage direct : le régulateur écrit à cadence fixe.
+                    touchWatchdog();
                     pacer.setTarget(accumulated == null ? "" : accumulated);
                     schedulePace();
                 });
@@ -1343,6 +1409,7 @@ public class DiscussionFragment extends Fragment {
                         return;
                     }
                     // Même cadence pour une réponse instantanée (banque, outil) que pour le flux.
+                    touchWatchdog();
                     pacer.markFinal(reply);
                     schedulePace();
                 });
@@ -1488,6 +1555,7 @@ public class DiscussionFragment extends Fragment {
     }
 
     private void finishTextChatReply() {
+        paceHandler.removeCallbacks(watchdog);
         refreshContextGauge();
         pendingSteeringNotes.clear();
         if (viewModel != null) viewModel.setChatSending(false);

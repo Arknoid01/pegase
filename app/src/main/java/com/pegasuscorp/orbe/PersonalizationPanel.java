@@ -294,6 +294,19 @@ public class PersonalizationPanel extends FrameLayout {
                         + "La recherche web reste possible (moteur privé).",
                 com.pegasuscorp.orbe.llm.LocalLlmServer.isLocalOnly(context),
                 on -> com.pegasuscorp.orbe.llm.LocalLlmServer.setLocalOnly(context, on));
+        if (com.pegasuscorp.orbe.llm.LocalLlmServer.dashboardUrl(context) != null) {
+            addActionRow("🖥  Tableau de bord du PC", () -> {
+                android.content.Context c = getContext();
+                while (c instanceof android.content.ContextWrapper && !(c instanceof android.app.Activity)) {
+                    c = ((android.content.ContextWrapper) c).getBaseContext();
+                }
+                if (c instanceof android.app.Activity) {
+                    com.pegasuscorp.orbe.orion.OrionPagePreview.openLiveUrl(
+                            (android.app.Activity) c, "PC · Pégase",
+                            com.pegasuscorp.orbe.llm.LocalLlmServer.dashboardUrl(c));
+                }
+            });
+        }
         if (localSrv.isModelComplete()) {
             body.addView(hintLabel(context, "Modèle "
                     + com.pegasuscorp.orbe.llm.LocalLlmServer.MODEL_LABEL + " : installé ✓"));

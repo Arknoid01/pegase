@@ -181,11 +181,13 @@ public final class LocalServerChatBackend implements ChatBackend {
 
     public ChatbotEngine.Decision benchDecisionForTest() { return benchDecision; }
     public String benchRawForTest() { return benchRaw; }
+    volatile String benchThought;
+    public String benchThoughtForTest() { return benchThought; }
     public boolean benchGuardForTest() { return benchGuard; }
 
     /** Banc des faits inventés (debug) : même chemin qu'un message tapé, historique vide. */
     public String benchReply(String user) throws Exception {
-        benchDecision = null; benchRaw = null; benchGuard = false;
+        benchDecision = null; benchRaw = null; benchGuard = false; benchThought = null;
         ChatbotEngine bot = ChatbotStore.of(app).get();
         if (bot != null) bot.resetConversation();
         return reply(new java.util.ArrayList<>(), user, null);
@@ -198,6 +200,7 @@ public final class LocalServerChatBackend implements ChatBackend {
         ChatbotEngine bot = null;
         ChatbotEngine.Decision cb = null;
         String finalStep = null;   // « Je prépare ma réponse… » : affiché juste avant l'écriture
+        final ThoughtComposer pensee = new ThoughtComposer();
         boolean factualBypass = false;   // banque écartée pour une question factuelle
         if (chatbotEligible(user)) {
             bot = ChatbotStore.of(app).get();
@@ -216,9 +219,20 @@ public final class LocalServerChatBackend implements ChatBackend {
             }
             if (cb != null) {
                 // Vraies étapes du chatbot vers la ligne « réflexion » de la discussion.
+                boolean reconnu = false;
                 for (String st : cb.steps) {
-                    if (st.startsWith("Je prépare") || st.startsWith("Je réfléchis")) finalStep = st;
-                    else com.pegasuscorp.orbe.ui.ThinkingSteps.post(st);
+                    if (st.startsWith("Je prépare") || st.startsWith("Je réfléchis")) {
+                        finalStep = st;
+                        continue;
+                    }
+                    String th = pensee.fromChatbotStep(st);
+                    if (th != null) {
+                        com.pegasuscorp.orbe.ui.ThinkingSteps.post(th);
+                        reconnu = true;
+                    }
+                }
+                if (!reconnu && !"forte".equals(cb.zone)) {
+                    com.pegasuscorp.orbe.ui.ThinkingSteps.post(pensee.free(cb.task, user));
                 }
                 if ("forte".equals(cb.zone) && !cb.reply.isEmpty()) {
                     lastWebQuery = null;
@@ -265,11 +279,12 @@ public final class LocalServerChatBackend implements ChatBackend {
                     : need == WEB_ASK ? webQuery(server, user, lastAssistant) : null;
         }
         if (query != null) {
-            com.pegasuscorp.orbe.ui.ThinkingSteps.post("Je cherche sur le web…");
+            com.pegasuscorp.orbe.ui.ThinkingSteps.post(factualBypass || need == WEB_YES
+                    ? pensee.factual() + " " + pensee.searching() : pensee.searching());
             web = runSearch(query, question);
-            com.pegasuscorp.orbe.ui.ThinkingSteps.post(web != null
-                    ? "J'ai trouvé des sources, je les lis"
-                    : "Rien de fiable en ligne, je réponds avec ce que je sais");
+            com.pegasuscorp.orbe.ui.ThinkingSteps.post(pensee.searchFound(web));
+        } else if (cb == null && !factualBypass) {
+            com.pegasuscorp.orbe.ui.ThinkingSteps.post(pensee.free(false, user));
         }
         lastWebQuery = web != null ? query : null;
         // Politesse courte (bonjour, merci…) : on repart de zéro, sans souvenirs ni vieux sujet
@@ -281,7 +296,7 @@ public final class LocalServerChatBackend implements ChatBackend {
         String memories = social || (reformulate && !pastQ)
                 || (shortVoice && !pastQ && !ASKS_MEMORY.matcher(user).find())
                 ? null : memoriesFor(user);
-        if (memories != null) com.pegasuscorp.orbe.ui.ThinkingSteps.post("Je fouille dans mes souvenirs");
+        if (memories != null) com.pegasuscorp.orbe.ui.ThinkingSteps.post(pensee.memories());
         if (pastQ && memories == null && web == null) {
             Log.i(TAG, "passé commun sans souvenir : réponse honnête sans E2B");
             String honest = NO_TRACE_REPLIES[(int) (System.nanoTime() % NO_TRACE_REPLIES.length)];
@@ -358,6 +373,8 @@ public final class LocalServerChatBackend implements ChatBackend {
         } else {
             u.append(user);
         }
+        // Réflexion courte écrite par Gemma avant sa réponse (affichée dans le bloc 💭).
+        u.append(THOUGHT_PROMPT);
         if (lastRole.equals("user")) {
             JSONObject prev = msgs.getJSONObject(msgs.length() - 1);
             prev.put("content", prev.getString("content") + "\n" + u);
@@ -371,25 +388,44 @@ public final class LocalServerChatBackend implements ChatBackend {
                         : web != null ? 0.4 : shortVoice ? ChatbotVoice.TEMP_LIBRE
                         : (emotional ? 0.78 : 0.7))
                 .put("top_p", 0.9)
-                .put("max_tokens", reformulate ? ChatbotVoice.MAX_TOKENS_IDEES
+                .put("max_tokens", (reformulate ? ChatbotVoice.MAX_TOKENS_IDEES
                         : task ? ChatbotVoice.MAX_TOKENS_TACHE
                         : shortVoice && web == null ? ChatbotVoice.MAX_TOKENS_LIBRE
-                        : maxReplyTokens(user, web != null))
+                        : maxReplyTokens(user, web != null)) + THOUGHT_TOKENS)
                 .put("id_slot", LocalLlmServer.CHAT_SLOT)
                 .put("cache_prompt", true)
                 .put("chat_template_kwargs", new JSONObject().put("enable_thinking", false));
         if (server.usesLitert() && !LocalLlmServer.isModelLoaded()) {
-            com.pegasuscorp.orbe.ui.ThinkingSteps.post("Je réveille mon modèle…");
+            com.pegasuscorp.orbe.ui.ThinkingSteps.post(pensee.warmUp());
         }
-        com.pegasuscorp.orbe.ui.ThinkingSteps.post(finalStep != null ? finalStep
-                : web != null ? "Je rédige à partir des sources…" : "Je prépare ma réponse…");
+        // (Le « plan » composé est remplacé par la vraie réflexion de Gemma, écrite juste après.)
         long t0 = System.currentTimeMillis();
-        String full = server.chatStream(body, REPLY_TIMEOUT_MS, acc -> {
-            if (callback instanceof StreamOnReply) {
-                String shown = PegasePrompt.sanitizeForDisplay(acc);
+        final String[] lastThought = {""};
+        // Réflexion de Qwen (PC, « réfléchis bien… ») : affichée en direct dans la ligne 💭.
+        LocalLlmServer.reasoningListener = com.pegasuscorp.orbe.ui.ThinkingSteps::live;
+        String full;
+        try {
+        full = server.chatStream(body, REPLY_TIMEOUT_MS, acc -> {
+            ThoughtSplit sp = ThoughtSplit.of(acc, false);
+            if (!sp.thought.equals(lastThought[0])) {
+                lastThought[0] = sp.thought;
+                com.pegasuscorp.orbe.ui.ThinkingSteps.live(sp.thought);
+            }
+            if (callback instanceof StreamOnReply && !sp.answer.isEmpty()) {
+                String shown = PegasePrompt.sanitizeForDisplay(sp.answer);
                 main.post(() -> ((StreamOnReply) callback).onPartial(shown));
             }
         });
+        } finally {
+            LocalLlmServer.reasoningListener = null;
+        }
+        ThoughtSplit finalSplit = ThoughtSplit.of(full, true);
+        String qwenThought = server.lastReasoning == null ? "" : server.lastReasoning.trim();
+        benchThought = qwenThought.isEmpty() ? finalSplit.thought : qwenThought;
+        com.pegasuscorp.orbe.ui.ThinkingSteps.liveDone(benchThought);
+        if (!qwenThought.isEmpty()) Log.i(TAG, "réflexion de Qwen : " + qwenThought.length() + " car.");
+        if (!finalSplit.thought.isEmpty()) Log.i(TAG, "pensée de Gemma : " + finalSplit.thought.length() + " car.");
+        full = finalSplit.answer;
         Log.i(TAG, "réponse " + (System.currentTimeMillis() - t0) + " ms, web=" + (web != null)
                 + ", souvenirs=" + (memories != null)
                 + " · " + LocalLlmServer.describeTimings(server.lastTimings));
@@ -510,6 +546,14 @@ public final class LocalServerChatBackend implements ChatBackend {
         if (cut < 0 || cut < t.length() / 2) return t;
         return t.substring(0, cut).trim();
     }
+
+    /** Consigne de réflexion courte (une phrase) avant la réponse. */
+    static final String THOUGHT_PROMPT = "\n\nFormat obligatoire : commence TOUJOURS par <pensée>une phrase "
+            + "courte à la première personne : ce que tu as compris et comment tu vas répondre</pensée>, "
+            + "puis écris ta réponse. Exemple : <pensée>Il a l'air fatigué, je reste simple et chaleureux."
+            + "</pensée> Grosse journée ? Repose-toi bien.";
+    /** Place pour la pensée (~25-35 jetons). */
+    static final int THOUGHT_TOKENS = 48;
 
     /** « cherche… », « sur internet » : demande explicite. */
     private static final Pattern WEB_EXPLICIT = Pattern.compile(

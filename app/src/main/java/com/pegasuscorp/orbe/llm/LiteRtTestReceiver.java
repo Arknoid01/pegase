@@ -277,7 +277,8 @@ public final class LiteRtTestReceiver extends BroadcastReceiver {
                                 .put("facts", new org.json.JSONArray(d.facts))
                                 .put("reply", d.reply);
                     }
-                    o.put("raw", b.benchRawForTest()).put("guard", b.benchGuardForTest());
+                    o.put("raw", b.benchRawForTest()).put("guard", b.benchGuardForTest())
+                            .put("pensee", b.benchThoughtForTest());
                     Log.i("PegaseHallu", "HALLU " + o);
                 }
             }

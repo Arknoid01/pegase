@@ -15,6 +15,18 @@ public final class TypewriterPacer {
     static final float MAX_CPS = 110f;
     static final int CATCH_UP_FROM = 160;
 
+    private final float baseCps, maxCps;
+
+    public TypewriterPacer() {
+        this(BASE_CPS, MAX_CPS);
+    }
+
+    /** Cadence personnalisée (ex. la pensée s'écrit un peu plus vite que la réponse). */
+    public TypewriterPacer(float baseCps, float maxCps) {
+        this.baseCps = baseCps;
+        this.maxCps = maxCps;
+    }
+
     private String target = "";
     private int shown = 0;
     private float carry = 0f;
@@ -91,9 +103,9 @@ public final class TypewriterPacer {
             carry = 0f;
             return false;
         }
-        float cps = BASE_CPS;
+        float cps = baseCps;
         if (backlog > CATCH_UP_FROM) {
-            cps = Math.min(MAX_CPS, BASE_CPS + (backlog - CATCH_UP_FROM) * 0.5f);
+            cps = Math.min(maxCps, baseCps + (backlog - CATCH_UP_FROM) * 0.5f);
         }
         carry += cps * dt;
         int n = (int) carry;

@@ -44,72 +44,155 @@ public class ThinkingView extends LinearLayout {
     private Runnable pulseLoop;
     private Runnable errorHide;
 
-    // ---- Étapes réelles (chatbot, web, souvenirs, modèle) ----
-    /** Durée minimale d'affichage d'une étape, pour qu'elle soit lisible. */
-    static final long STEP_MIN_MS = 900;
-    /** Sans nouvelle étape pendant ce temps : « je peaufine… », puis « encore un instant… ». */
+    // ---- Pensée (vraies étapes mises en phrases, écrites comme une réflexion de modèle) ----
+    /** Durée minimale de la réflexion avant que la réponse commence. */
+    static final long THOUGHT_MIN_MS = 1500;
+    /** Sans nouvelle pensée pendant ce temps : on ajoute une phrase d'attente. */
     static final long SLOW_AFTER_MS = 7000;
-    private static final String[] SLOW_STEPS = {"Je peaufine…", "Encore un instant…"};
-    private final java.util.ArrayDeque<String> stepQueue = new java.util.ArrayDeque<>();
-    private long stepShownAt = 0L;
+    /** Phrases d'attente selon le moment : pendant la recherche, ou pendant l'écriture. */
+    private static final String[] SLOW_SEARCH = {"Je parcours les pages…", "Je compare ce que disent les sources…"};
+    private static final String[] SLOW_WRITE = {"Je cherche la bonne façon de le dire…", "Je peaufine…"};
+    private static final int SLOW_MAX = 2;
+    private static final int GREY = Color.parseColor("#9A9A9A");
+    private final com.pegasuscorp.orbe.iface.TypewriterPacer thoughtPacer =
+            new com.pegasuscorp.orbe.iface.TypewriterPacer(65f, 140f);
+    private final StringBuilder thought = new StringBuilder();
+    private long thoughtStart = 0L;
     private boolean stepMode = false;
     private int slowIndex = 0;
-    private final Runnable stepPump = this::pumpSteps;
+    private boolean thoughtTicking = false;
+    private final Runnable thoughtTick = new Runnable() {
+        @Override public void run() {
+            thoughtTicking = false;
+            if (completing || !stepMode) return;
+            if (thoughtPacer.tick(System.nanoTime())) renderThought();
+            if (thoughtPacer.shown().length() < thoughtPacer.target().length()) scheduleThought();
+        }
+    };
     private final Runnable slowStep = new Runnable() {
         @Override public void run() {
-            if (completing || !stepMode || slowIndex >= SLOW_STEPS.length) return;
-            showStepText(SLOW_STEPS[slowIndex++]);
+            if (completing || !stepMode || slowIndex >= SLOW_MAX) return;
+            String last = lastSentence.toLowerCase(java.util.Locale.FRENCH);
+            boolean searching = last.contains("cherche") || last.contains("recherche")
+                    || last.contains("en ligne") || last.contains("pages");
+            String[] pool = searching ? SLOW_SEARCH : SLOW_WRITE;
+            appendThought(pool[Math.min(slowIndex, pool.length - 1)], true);
+            slowIndex++;
             main.postDelayed(this, SLOW_AFTER_MS);
         }
     };
 
-    /**
-     * Vrai si la réponse peut commencer à s'écrire : plus d'étape en attente et la dernière
-     * affichée assez longtemps pour être lue (UI seulement).
-     */
-    public boolean readyForAnswer() {
-        if (!stepMode || completing) return true;
-        return stepQueue.isEmpty()
-                && android.os.SystemClock.uptimeMillis() - stepShownAt >= STEP_MIN_MS;
+    private void scheduleThought() {
+        if (thoughtTicking) return;
+        thoughtTicking = true;
+        main.postDelayed(thoughtTick, 16);
     }
 
-    /** Nouvelle étape réelle (depuis n'importe quel fil). */
+    /** Vrai si la réponse peut commencer : pensée entièrement écrite et assez longue à l'écran. */
+    public boolean readyForAnswer() {
+        if (!stepMode || completing) return true;
+        return thoughtPacer.shown().length() >= thoughtPacer.target().length()
+                && android.os.SystemClock.uptimeMillis() - thoughtStart >= THOUGHT_MIN_MS;
+    }
+
+    /** Pensée complète du tour (pour la replier sous 🔍). */
+    public String thoughtText() {
+        String base = thought.toString().trim();
+        return liveThought.isEmpty() ? base : (base + " " + liveThought).trim();
+    }
+
+    /** Durée de la réflexion en secondes (arrondie, au moins 1). */
+    public int thoughtSeconds() {
+        if (thoughtStart == 0L) return 0;
+        return (int) Math.max(1, Math.round((android.os.SystemClock.uptimeMillis() - thoughtStart) / 1000.0));
+    }
+
+    /** Réflexion de Gemma en cours : ajoutée en direct à la suite de la pensée composée. */
+    private String liveThought = "";
+
+    public void onLiveThought(String partial) {
+        runUi(() -> {
+            if (completing || partial == null) return;
+            if (!stepMode) appendThought("");   // ouvre le bloc si rien n'a encore été écrit
+            liveThought = partial.trim();
+            refreshTarget();
+            main.removeCallbacks(slowStep);
+            main.postDelayed(slowStep, SLOW_AFTER_MS);
+            scheduleThought();
+        });
+    }
+
+    public void onLiveThoughtDone(String full) {
+        runUi(() -> {
+            if (completing) return;
+            liveThought = "";
+            if (full != null && !full.trim().isEmpty()) appendThought(full.trim());
+            else refreshTarget();
+        });
+    }
+
+    private void refreshTarget() {
+        String base = thought.toString().trim();
+        String t = liveThought.isEmpty() ? base : (base.isEmpty() ? liveThought : base + " " + liveThought);
+        thoughtPacer.setTarget(t);
+    }
+
+    /** Nouvelle phrase de pensée (depuis n'importe quel fil). */
     public void onStep(String step) {
         runUi(() -> {
             if (completing || step == null || step.isEmpty()) return;
             cancelErrorHide();
-            stepQueue.add(step);
-            pumpSteps();
+            appendThought(step);
         });
     }
 
-    private void pumpSteps() {
-        main.removeCallbacks(stepPump);
-        if (completing || stepQueue.isEmpty()) return;
-        long wait = stepShownAt + STEP_MIN_MS - android.os.SystemClock.uptimeMillis();
-        if (stepMode && wait > 0) {
-            main.postDelayed(stepPump, wait);
-            return;
-        }
-        showStepText(stepQueue.poll());
-        slowIndex = 0;
-        main.removeCallbacks(slowStep);
-        main.postDelayed(slowStep, SLOW_AFTER_MS);
-        if (!stepQueue.isEmpty()) main.postDelayed(stepPump, STEP_MIN_MS);
+    private String lastSentence = "";
+
+    private void appendThought(String s) {
+        appendThought(s, false);
     }
 
-    private void showStepText(String text) {
-        stepMode = true;
-        stepShownAt = android.os.SystemClock.uptimeMillis();
-        stopPulse();
-        showFadeIn();
+    private void appendThought(String s, boolean filler) {
+        if (!stepMode) {
+            stepMode = true;
+            thoughtStart = android.os.SystemClock.uptimeMillis();
+            stopPulse();
+            showFadeIn();
+            if (spinner != null) spinner.setVisibility(GONE);
+            if (thinkingText != null) {
+                thinkingText.setMaxLines(9);
+                thinkingText.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
+            }
+        }
+        if (!s.trim().isEmpty()) {
+            if (thought.length() > 0) thought.append(' ');
+            thought.append(s.trim());
+        }
+        refreshTarget();
+        if (!filler) {
+            lastSentence = s;
+            slowIndex = 0;   // nouvelle vraie étape : les phrases d'attente repartent de zéro
+        }
+        main.removeCallbacks(slowStep);
+        main.postDelayed(slowStep, SLOW_AFTER_MS);
+        renderThought();
+        scheduleThought();
+    }
+
+    private void renderThought() {
         if (thinkingText == null) return;
-        thinkingText.setTextColor(CYAN);
-        thinkingText.setAlpha(0.35f);
-        thinkingText.setText("⟳  " + text);
-        thinkingText.animate().cancel();
-        thinkingText.animate().alpha(1f).setDuration(180).start();
-        if (spinner != null) spinner.setVisibility(VISIBLE);
+        String shown = thoughtPacer.shown();
+        if (shown.length() > 420) shown = "…" + shown.substring(shown.length() - 420);
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        sb.append("💭 Réflexion");
+        sb.setSpan(new android.text.style.ForegroundColorSpan(CYAN), 0, sb.length(), 0);
+        sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, sb.length(), 0);
+        int start = sb.length();
+        sb.append('\n').append(shown);
+        sb.setSpan(new android.text.style.ForegroundColorSpan(GREY), start, sb.length(), 0);
+        sb.setSpan(new android.text.style.StyleSpan(Typeface.ITALIC), start, sb.length(), 0);
+        thinkingText.setAlpha(1f);
+        thinkingText.setText(sb);
     }
 
     public ThinkingView(Context context) {
@@ -162,12 +245,16 @@ public class ThinkingView extends LinearLayout {
     /** Réinitialise pour un nouveau tour. */
     public void reset() {
         cancelPending();
-        main.removeCallbacks(stepPump);
+        main.removeCallbacks(thoughtTick);
         main.removeCallbacks(slowStep);
-        stepQueue.clear();
+        thoughtTicking = false;
+        thought.setLength(0);
+        thoughtPacer.reset();
+        thoughtStart = 0L;
+        lastSentence = "";
+        liveThought = "";
         stepMode = false;
         slowIndex = 0;
-        stepShownAt = 0L;
         tools.clear();
         llmPhase = false;
         completing = false;
@@ -178,6 +265,8 @@ public class ThinkingView extends LinearLayout {
             thinkingText.setScaleX(1f);
             thinkingText.setScaleY(1f);
             thinkingText.setText("");
+            thinkingText.setMaxLines(2);
+            thinkingText.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
         }
         if (spinner != null) spinner.setVisibility(VISIBLE);
     }
@@ -253,9 +342,8 @@ public class ThinkingView extends LinearLayout {
             completing = true;
             stopPulse();
             cancelErrorHide();
-            main.removeCallbacks(stepPump);
+            main.removeCallbacks(thoughtTick);
             main.removeCallbacks(slowStep);
-            stepQueue.clear();
             if (!tools.isEmpty() && thinkingText != null) {
                 thinkingText.setTextColor(MUTED);
                 thinkingText.setText(buildToolsLine(true) + " · LLM ✅");
