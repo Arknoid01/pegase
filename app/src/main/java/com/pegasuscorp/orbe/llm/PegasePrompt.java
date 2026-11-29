@@ -343,7 +343,11 @@ public final class PegasePrompt {
         out = out.replaceAll("([.!?;:])(?=[A-Za-zÀ-ÖØ-öø-ÿ])", "$1 ");
         out = out.replaceAll("(\\d),\\s+(\\d)", "$1,$2");
         out = out.replaceAll(",(?!\\d)(?=\\S)", ", ");
-        out = out.replaceAll("(?<=\\S)\\.(?=\\S)", ". ");
+        // Point collé entre deux mots seulement : « 1.9.5 », « 3.5 », « ... » restent intacts
+        // (avant : « 1. 9. 5 », « . . . » à l'affichage, banc multi-tours 2026-11-29).
+        out = out.replaceAll("(?<=\\p{L})\\.(?=[\\p{L}(«\"])", ". ");
+        // Espace parasite avant un point final (« tout de suite . »), sauf points de suspension.
+        out = out.replaceAll("(?<=[\\p{L}\\d)»])[ \\t]+\\.(?![.\\d])", ".");
         // Espace avant une majuscule collée (VeuxTu → Veux Tu) en secours
         out = out.replaceAll("([a-zàâäéèêëïîôùûüç])([A-ZÀÂÄÉÈÊËÏÎÔÙÛÜÇ])", "$1 $2");
         return out;

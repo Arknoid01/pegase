@@ -284,6 +284,32 @@ public final class IntentDetector {
                 || fold.contains("liste mes fichiers") || fold.contains("liste des fichiers");
     }
 
+    /** Orbe lui-même ou un de ses outils est en cause (toi, l'appli, le minuteur…). */
+    private static final java.util.regex.Pattern ABOUT_ORBE = java.util.regex.Pattern.compile(
+            "\\b(toi|tes|ton|ta|orbe|pegase|appli|application|assistant|timer|minuteur"
+                    + "|alarme|agenda|rappels?|meteo|recherche|micro|voix|outils?|bloc notes|notes"
+                    + "|calcul|calculatrice|reponses?|reveil|memoire|souvenirs?)\\b");
+
+    static boolean aboutOrbe(String fold) {
+        // L'objet du problème décide : « avec le minuteur » oui, « avec ma voiture » non.
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("probleme avec (?:(ma|mon|mes|la|le|les|l|un|une|des|sa|son|ses) +)?([a-z]+)")
+                .matcher(fold);
+        if (m.find()) {
+            String det = m.group(1) == null ? "" : m.group(1);
+            String obj = m.group(2);
+            // « avec ma voiture », « avec Paul », « avec le boulot » : objet hors Orbe → pas diag.
+            return !det.matches("ma|mon|mes|sa|son|ses") && ABOUT_ORBE.matcher(obj).matches();
+        }
+        return ABOUT_ORBE.matcher(fold).find();
+    }
+
+    /** « Tu as quelque chose ? » tout court (pas « tu as quelque chose à me proposer »). */
+    static boolean looksLikeBareSomethingWrong(String fold) {
+        String f = fold.replaceAll("[^a-z ]", " ").replaceAll("\\s+", " ").trim();
+        return f.matches("(est ce que )?(tu as|t as|as tu) quelque chose( qui (va pas|cloche|ne va pas))?( toi| pegase)?");
+    }
+
     /**
      * Bilan de traces, auto-diagnostic. « Comment ça va ? » / « comment tu vas ? » n'en font
      * PLUS partie : c'est une salutation, la conversation est l'usage principal (journal du
@@ -303,9 +329,11 @@ public final class IntentDetector {
                 || fold.contains("tu as eut un probleme")
                 || fold.contains("as tu eut des problemes")
                 || fold.contains("as tu eu des problemes")
-                || fold.contains("probleme avec")
-                || fold.contains("eu un probleme")
-                || fold.contains("tu as quelque chose")
+                // « problème avec » / « eu un problème » : seulement s'il s'agit d'Orbe ou d'un
+                // de ses outils (« un problème avec ma voiture » = conversation, pas diag).
+                || ((fold.contains("probleme avec") || fold.contains("eu un probleme"))
+                        && aboutOrbe(fold))
+                || looksLikeBareSomethingWrong(fold)
                 || fold.contains("probleme cette semaine")
                 || fold.contains("problemes cette semaine")
                 || fold.contains("bilan de la semaine")

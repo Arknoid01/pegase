@@ -69,4 +69,15 @@ public class PegasePromptSpacingTest {
         assertFalse(out.contains("secret"));
         assertFalse(out.contains("redacted_thinking"));
     }
+
+    @Test
+    public void pointsDansNombresEtSuspensionIntacts() {
+        // Banc multi-tours 2026-11-29 : « la 1. 9. 5 », « surtout. . . je »
+        assertEquals("la 1.9.5 est en ligne", PegasePrompt.fixFrenchOralSpacing("la 1.9.5 est en ligne"));
+        assertEquals("Qwen 3.5 répond", PegasePrompt.fixFrenchOralSpacing("Qwen 3.5 répond"));
+        assertEquals("et surtout... je reste", PegasePrompt.fixFrenchOralSpacing("et surtout... je reste"));
+        assertEquals("Fini. Bonne soirée", PegasePrompt.fixFrenchOralSpacing("Fini.Bonne soirée"));
+        assertEquals("tout de suite.", PegasePrompt.fixFrenchOralSpacing("tout de suite ."));
+        assertEquals("à 0h00.", PegasePrompt.fixFrenchOralSpacing("à 0h00 ."));
+    }
 }

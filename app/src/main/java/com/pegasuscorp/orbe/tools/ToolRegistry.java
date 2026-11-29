@@ -324,7 +324,7 @@ public class ToolRegistry {
         }
         if (tags.contains(ToolTag.DIAG)) {
             sb.append("  Diag      → {\"tool\":\"diag\",\"params\":{\"action\":\"summary\"}} "
-                    + "(« comment tu vas ») ; weekly → "
+                    + "(« fais ton bilan » ; JAMAIS pour « comment ça va », simple salutation) ; weekly → "
                     + "{\"tool\":\"diag\",\"params\":{\"action\":\"weekly\",\"days\":7}} ; "
                     + "search → {\"tool\":\"diag\",\"params\":{\"action\":\"search\","
                     + "\"query\":\"hésitation notepad projet\"}} "

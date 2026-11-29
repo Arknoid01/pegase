@@ -193,12 +193,19 @@ public class ContextAnalyzerTest {
     }
 
     @Test
-    public void analyze_commentTuVasIncludesDiag() {
+    public void analyze_commentTuVas_isGreetingNotDiag() {
         Context ctx = RuntimeEnvironment.getApplication();
-        ContextIntent intent = ContextAnalyzer.analyze(ctx, "Comment tu vas ?");
-        assertEquals("diag", intent.intent);
-        assertTrue(intent.allowedTools.contains(ToolTag.DIAG));
-        assertFalse(intent.allowedTools.contains(ToolTag.SPOTIFY));
+        // Journal 2026-11-28 : « Coucou, comment ça va ? » sortait le bilan des traces.
+        assertFalse("diag".equals(ContextAnalyzer.analyze(ctx, "Comment tu vas ?").intent));
+        assertFalse("diag".equals(ContextAnalyzer.analyze(ctx, "Coucou, comment ça va ?").intent));
+        for (String s : new String[]{"Coucou, comment ça va ?", "comment tu vas ?",
+                "Tu vas bien ?", "Comment va tu ?", "comment vas-tu"}) {
+            assertFalse(s, IntentDetector.looksLikeDiag(SpeechInputNormalizer.fold(s)
+                    .replace('\'', ' ').replace('’', ' ').replace(',', ' ')
+                    .replaceAll("\\s+", " ").trim()));
+        }
+        // Le bilan explicite marche toujours.
+        assertEquals("diag", ContextAnalyzer.analyze(ctx, "Fais le bilan de la session").intent);
     }
 
     @Test
@@ -235,6 +242,26 @@ public class ContextAnalyzerTest {
         assertTrue(IntentDetector.looksLikeWeeklyDiag(fold2));
     }
 
+    private static String foldDiag(String s) {
+        return SpeechInputNormalizer.fold(s).replace('\'', ' ').replace('’', ' ')
+                .replace(',', ' ').replaceAll("\\s+", " ").trim();
+    }
+
+    @Test
+    public void looksLikeDiag_problemeDeLaVieCourante_nEstPasDiag() {
+        for (String s : new String[]{"J'ai un problème avec ma voiture",
+                "j'ai eu un problème au boulot aujourd'hui", "J'ai un problème avec Paul",
+                "un problème avec mamie", "Tu as quelque chose à me proposer pour ce soir ?",
+                "tu as quelque chose de prévu ?"}) {
+            assertFalse(s, IntentDetector.looksLikeDiag(foldDiag(s)));
+        }
+        for (String s : new String[]{"J'ai un problème avec le minuteur",
+                "un problème avec toi", "j'ai eu un problème avec l'appli",
+                "Tu as quelque chose ?", "Tu as quelque chose qui cloche ?"}) {
+            assertTrue(s, IntentDetector.looksLikeDiag(foldDiag(s)));
+        }
+    }
+
     @Test
     public void looksLikeDiag_problemeAvec_et_euUnProbleme() {
         assertTrue(IntentDetector.looksLikeDiag(
@@ -252,9 +279,7 @@ public class ContextAnalyzerTest {
         assertTrue(IntentDetector.looksLikeDiag(
                 SpeechInputNormalizer.fold("Tu as quelque chose ?")
                         .replace('\'', ' ')));
-        assertTrue(IntentDetector.looksLikeDiag(
-                SpeechInputNormalizer.fold("Comment va tu ?")
-                        .replace('\'', ' ')));
+
     }
 
     @Test

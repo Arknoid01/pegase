@@ -32,7 +32,8 @@ import java.util.regex.Pattern;
 
 /**
  * Auto-diagnostic Pégase — lit les traces existantes (pas de nouveau format).
- * Répond à « comment tu vas ? », « bilan de session », « analyse tes traces »,
+ * Répond à « bilan de session », « analyse tes traces » (plus à « comment tu vas ? »,
+ * salutation traitée par la discussion depuis 2026-11-29),
  * et recherche sémantique dans l'historique de comportement ({@code action=search}).
  */
 public final class DiagTool implements Tool {
