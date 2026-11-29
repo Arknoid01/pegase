@@ -49,4 +49,33 @@ public class SuiteTest {
         assertEquals(RDV, LocalServerChatBackend.previousUserText(h.subList(0, 2), "Tu peux m'aider à préparer ça ?"));
         assertNull(LocalServerChatBackend.previousUserText(null, "x"));
     }
+
+    @Test
+    public void changementDeSujet() {
+        assertTrue(Suite.changeDeSujet("Au fait, il y a quoi en F1 ce week-end ?"));
+        assertTrue(Suite.changeDeSujet("Sinon, tu as vu la météo ?"));
+        assertTrue(Suite.changeDeSujet("Rien à voir mais j'ai faim"));
+        org.junit.Assert.assertFalse(Suite.changeDeSujet("Je fais du ski au fait"));
+        org.junit.Assert.assertFalse(Suite.changeDeSujet("Sinon pour le site, je fais quoi ?"));   // même sujet
+        assertEquals(Suite.Genre.AUCUNE, Suite.genre("Au fait, et ça ?", RDV));
+    }
+
+    @Test
+    public void sansSujetPrecedent() {
+        String out = "Ce week-end c'est le Grand Prix du Qatar ! Entre Rex qui vole des chaussettes et les pilotes, "
+                + "c'est la folie. Tu suis la course ?";
+        assertEquals("Ce week-end c'est le Grand Prix du Qatar ! Tu suis la course ?",
+                Suite.sansSujetPrecedent(out, Arrays.asList("Rex"), "Au fait, il y a quoi en F1 ?"));
+        // Le nouveau message cite l'entité : on garde.
+        assertEquals(out, Suite.sansSujetPrecedent(out, Arrays.asList("Rex"), "Au fait, Rex a vu la F1 ?"));
+        assertEquals("Rex !", Suite.sansSujetPrecedent("Rex !", Arrays.asList("Rex"), "Au fait"));   // tout retiré → intact
+    }
+
+    @Test
+    public void demandeDAide_exigeDuConcret() {
+        String l = Suite.ligne("Tu as des idées pour ça ?", "Ce week-end je dois avancer le site vitrine du studio");
+        assertTrue(l, l.contains("propositions concrètes"));
+        String l2 = Suite.ligne("Tu en penses quoi de ça ?", "Ce week-end je dois avancer le site vitrine du studio");
+        org.junit.Assert.assertFalse(l2, l2.contains("propositions concrètes"));
+    }
 }

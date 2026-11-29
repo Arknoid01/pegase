@@ -270,6 +270,14 @@ public final class LocalServerChatBackend implements ChatBackend {
         final Suite.Genre genreSuite = Suite.genre(user, precedentUser);
         final String ligneSuite = Suite.ligne(user, precedentUser);
         if (ligneSuite != null) Log.i(TAG, "suite du message précédent");
+        // Changement de sujet (« Au fait… ») : le fil repart de zéro, sans l'historique.
+        final boolean changeSujet = Suite.changeDeSujet(user);
+        final List<String> nomsAvant = new ArrayList<>();
+        if (changeSujet) {
+            for (com.pegasuscorp.orbe.chatbot.Fiches.Entite e : fil.actives()) nomsAvant.add(e.nom);
+            fil.reset();
+            Log.i(TAG, "changement de sujet" + (nomsAvant.isEmpty() ? "" : " (on laisse " + nomsAvant + ")"));
+        }
         fil.noter(user, fiches);
         final List<com.pegasuscorp.orbe.chatbot.Fiches.Entite> citees = fiches != null
                 ? fiches.findInOrder(Normalizer.normalize(cle).key) : new ArrayList<>();
@@ -292,9 +300,10 @@ public final class LocalServerChatBackend implements ChatBackend {
         // Reproche (« à côté de la plaque ») ou fausse prémisse (« mon téléphone c'est un iPhone ») :
         // pas de réponse toute faite de la banque, une consigne précise au modèle.
         final boolean reproche = Premisses.reproche(user);
-        final String premisse = botEtat != null && botEtat.fiches() != null
-                ? Premisses.faussePremisse(user, Premisses.avecAppareil(botEtat.fiches().moi,
+        final Premisses.Premisse premisseObj = botEtat != null && botEtat.fiches() != null
+                ? Premisses.detecte(user, Premisses.avecAppareil(botEtat.fiches().moi,
                         android.os.Build.MANUFACTURER, android.os.Build.MODEL)) : null;
+        final String premisse = premisseObj == null ? null : premisseObj.ligne();
         if (reproche) Log.i(TAG, "reproche sur la réponse précédente");
         if (premisse != null) Log.i(TAG, "fausse prémisse relevée (fiche)");
         if (chatbotEligible(user) && !reproche && premisse == null) {
@@ -365,7 +374,7 @@ public final class LocalServerChatBackend implements ChatBackend {
         if (!history.isEmpty() && history.get(history.size() - 1).fromUser) {
             history.remove(history.size() - 1);
         }
-        String lastAssistant = lastAssistantText(history);
+        String lastAssistant = changeSujet ? null : lastAssistantText(history);
 
         final boolean reformulate = cb != null && "moyenne".equals(cb.zone) && !cb.ideas.isEmpty()
                 && ligneSuite == null;
@@ -445,7 +454,8 @@ public final class LocalServerChatBackend implements ChatBackend {
         msgs.put(new JSONObject().put("role", "system").put("content", shortVoice
                 ? ChatbotVoice.persona(UserProfileStore.getInstance(app).getUserName(), longueur)
                 : systemPrompt()));
-        List<Turn> recent = shortVoice ? lastTurns(history, 6)
+        List<Turn> recent = changeSujet ? new ArrayList<>()
+                : shortVoice ? lastTurns(history, 6)
                 : social ? lastTurns(history, 2) : recentTurns(history);
         StringBuilder pendingSystem = new StringBuilder();
         String lastRole = "system";
@@ -504,6 +514,7 @@ public final class LocalServerChatBackend implements ChatBackend {
         if (reproche) u.append(Premisses.ligneReproche(precedentUser));
         if (premisse != null) u.append(premisse);
         if (ligneSuite != null) u.append(ligneSuite);
+        if (changeSujet) u.append(Suite.ligneChangement());
         u.append(etat.lignePrompt(UserProfileStore.getInstance(app).getUserName(), now));
         user = fitUserMessage(user, estimatePromptChars(msgs, u, memories, web));
         if (reformulate) {
@@ -597,6 +608,19 @@ public final class LocalServerChatBackend implements ChatBackend {
         if (reproche) {
             out = Premisses.avecExcuse(out, new java.util.Random());
             Log.i(TAG, "reproche : excuse du code + réponse au message d'avant");
+        }
+        // Changement de sujet : les phrases qui ressortent l'entité d'avant partent.
+        if (changeSujet) {
+            String sans = Suite.sansSujetPrecedent(out, nomsAvant, user);
+            if (!sans.equals(out)) {
+                Log.i(TAG, "changement de sujet : phrase sur le sujet d'avant retirée");
+                out = sans;
+            }
+        }
+        // Fausse prémisse : la remarque est écrite par le code, le modèle a répondu sur le vrai appareil.
+        if (premisseObj != null) {
+            out = Premisses.avecRemarque(out, premisseObj);
+            Log.i(TAG, "fausse prémisse : remarque du code");
         }
         // Il parle À l'utilisateur : ni 3e personne (« Yannick semble ravi »), ni vouvoiement.
         String adresse = com.pegasuscorp.orbe.chatbot.Adresse.tutoie(
@@ -794,7 +818,8 @@ public final class LocalServerChatBackend implements ChatBackend {
     /** Consigne de réflexion courte (une phrase) avant la réponse. */
     // L'exemple ne contient AUCUNE réponse : l'E2B recopiait « Grosse journée ? Repose-toi bien. »
     // mot pour mot (journal 2026-11-28 « on mange avec les copains », banc 2026-11-29).
-    static final String THOUGHT_PROMPT = "\n\nFormat obligatoire : commence TOUJOURS par <pensée>une phrase "
+    // Sans le mot « format » : l'E2B répondait « je garde bien le format en tête » (banc 2026-11-29).
+    static final String THOUGHT_PROMPT = "\n\nCommence TOUJOURS ta réponse par <pensée>une phrase "
             + "courte à la première personne : ce que tu as compris et comment tu vas répondre</pensée>, "
             + "puis écris ta réponse à son message, avec tes propres mots. Exemple de pensée seulement : "
             + "<pensée>Il me raconte un truc qui lui fait plaisir, je réagis et je rebondis dessus.</pensée>";

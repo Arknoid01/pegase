@@ -68,6 +68,7 @@ public final class ChatbotVoice {
             "\\b(j'ai\\s+(bien\\s+)?(not[ée]|retenu|enregistr[ée]|pris\\s+note|m[ée]moris[ée]|gard[ée]\\s+(ça|ca|en\\s+t[êe]te))"
                     + "|c'est\\s+(bien\\s+)?(not[ée]|enregistr[ée]|retenu)|bien\\s+not[ée]|not[ée]\\s*!"
                     + "|je\\s+(le\\s+|la\\s+|les\\s+|l')?(note|retiens|enregistre|m[ée]morise|garde\\s+(ça|ca)\\s+en\\s+t[êe]te)\\b"
+                    + "|je\\s+(le\\s+|la\\s+|les\\s+|l')?garde\\s+(bien\\s+)?([\\w'’-]+\\s+){0,3}en\\s+(t[êe]te|m[ée]moire)"
                     + "|je\\s+(m'en|vais\\s+m'en)\\s+souvenir|je\\s+m'en\\s+souviendrai|je\\s+vais\\s+(le\\s+|la\\s+)?(noter|retenir|enregistrer))",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
@@ -85,12 +86,48 @@ public final class ChatbotVoice {
         while (m.find()) {
             String ph = m.group();
             if (ph.trim().isEmpty()) continue;
-            if (FAUSSE_ACTION.matcher(ph.replace('’', '\'')).find()) continue;
+            if (FAUSSE_ACTION.matcher(ph.replace('’', '\'')).find()) {
+                // D'abord le bout de phrase seulement (« Cool, j'ai bien noté le format, on se
+                // passe à l'ananas » → « Cool, on se passe à l'ananas ») ; sinon la phrase entière.
+                String sans = sansPropositionFausse(ph.trim());
+                if (sans != null) kept.append(sans).append(' ');
+                continue;
+            }
             kept.append(ph.trim()).append(' ');
         }
         String s = kept.toString().trim();
         if (s.isEmpty()) return out;
         return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /** Petits mots d'appui en tête de proposition, sans contenu (« ok », « cool »…). */
+    private static final Pattern APPUI = Pattern.compile(
+            "^(ok|okay|d'accord|cool|top|super|parfait|bien|ah|oh|alors|bon|yes)[\\s!.]*$",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /**
+     * La phrase sans ses propositions (entre virgules) qui prétendent noter ; null s'il ne reste
+     * pas au moins 3 mots porteurs (la phrase part alors entière).
+     * Banc E2B 2026-11-29 : « Ok, je note ça, et on enchaîne comme prévu. »
+     */
+    static String sansPropositionFausse(String phrase) {
+        String fin = phrase.replaceAll("^.*?([.!?…]*)$", "$1");
+        String corps = phrase.substring(0, phrase.length() - fin.length());
+        List<String> gardees = new java.util.ArrayList<>();
+        int porteurs = 0;
+        boolean apresRetrait = false;
+        for (String part : corps.split(",")) {
+            String p = part.trim();
+            if (p.isEmpty()) continue;
+            if (FAUSSE_ACTION.matcher(p.replace('’', '\'')).find()) { apresRetrait = true; continue; }
+            if ((apresRetrait || gardees.isEmpty()) && p.toLowerCase(Locale.FRENCH).startsWith("et ")) p = p.substring(3).trim();
+            apresRetrait = false;
+            gardees.add(p);
+            if (!APPUI.matcher(p).matches()) porteurs += p.split("\\s+").length;
+        }
+        if (porteurs < 3) return null;
+        String r = String.join(", ", gardees) + (fin.isEmpty() ? "." : fin);
+        return Character.toUpperCase(r.charAt(0)) + r.substring(1);
     }
 
     /** Formule d'ouverture : 1 à 4 mots puis , ! ? … ou . (« Pas mal, », « Grosse journée ? »). */

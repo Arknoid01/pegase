@@ -3,6 +3,7 @@ package com.pegasuscorp.orbe.chat;
 import com.pegasuscorp.orbe.chatbot.Normalizer;
 
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -32,11 +33,66 @@ public final class Suite {
             "(?<![a-z])(ca va|ca vas|ca marche|ca roule|c'est ca|comme ca|ca y est|ca me va|ca te va"
                     + "|ca fait plaisir|ca depend|ca arrive|ca passe|ca suffit)(?![a-z])");
 
+    /** Changement de sujet annoncé (texte replié) : « au fait », « sinon », « rien à voir »… */
+    static final Pattern CHANGE = Pattern.compile(
+            "^(au fait|tiens au fait|sinon|bon sinon|autre chose|rien a voir|changement de sujet|"
+                    + "change(ons|ment)? de sujet|parlons d'autre chose|autre sujet)\\b(?! pour)");
+
+    /** Le renvoi est une demande (idées, aide, conseil…) : il faut du concret. */
+    static final Pattern DEMANDE = Pattern.compile(
+            "(?<![a-z])(idees?|conseils?|aide|aider|propose|proposer|propositions?|suggestions?|astuces?"
+                    + "|comment (je )?fai(s|re)|tu ferais quoi|on fait quoi|des pistes|par quoi commencer)(?![a-z])");
+
+    /** Il annonce un changement de sujet : on ne reparle pas de ce qui précède. */
+    public static boolean changeDeSujet(String user) {
+        return user != null && CHANGE.matcher(fold(user).trim()).find();
+    }
+
+    public static String ligneChangement() {
+        return "[Il change de sujet : ne reparle PAS de ce qui a été dit avant, réponds seulement à "
+                + "son nouveau message.]\n";
+    }
+
+    private static final Pattern PHRASE = Pattern.compile("[^.!?…\\n]*(?:[.!?…]+\\s*|\\n|$)");
+
+    /**
+     * Après un changement de sujet : retire les phrases qui citent une entité du sujet d'avant
+     * (absente du nouveau message). Banc 2026-11-29 : « Entre Rex qui vole des chaussettes et
+     * les pilotes… » en réponse à « Au fait, il y a quoi en F1 ? ». Tout retiré → texte d'origine.
+     */
+    public static String sansSujetPrecedent(String out, java.util.List<String> nomsAvant, String user) {
+        if (out == null || nomsAvant == null || nomsAvant.isEmpty()) return out;
+        String fu = fold(user == null ? "" : user);
+        java.util.List<Pattern> pats = new java.util.ArrayList<>();
+        for (String n : nomsAvant) {
+            String fn = fold(n).trim();
+            if (fn.length() < 2 || fu.contains(fn)) continue;
+            pats.add(Pattern.compile("(?<![a-z])" + Pattern.quote(fn) + "(?![a-z])"));
+        }
+        if (pats.isEmpty()) return out;
+        StringBuilder kept = new StringBuilder();
+        Matcher m = PHRASE.matcher(out);
+        boolean retire = false;
+        while (m.find()) {
+            String ph = m.group();
+            if (!ph.trim().isEmpty()) {
+                String f = fold(ph);
+                boolean cite = false;
+                for (Pattern p : pats) if (p.matcher(f).find()) { cite = true; break; }
+                if (cite) retire = true;
+                else kept.append(ph.trim()).append(' ');
+            }
+            if (m.end() >= out.length()) break;
+        }
+        String r = kept.toString().trim();
+        return !retire || r.isEmpty() ? out : r;
+    }
+
     public enum Genre { AUCUNE, ENCHAINE, RENVOI }
 
     /** Comment {@code user} se rattache au message précédent de l'utilisateur. */
     public static Genre genre(String user, String precedent) {
-        if (user == null || precedent == null) return Genre.AUCUNE;
+        if (user == null || precedent == null || changeDeSujet(user)) return Genre.AUCUNE;
         String f = fold(user).trim();
         if (f.isEmpty() || f.split("\\s+").length > MAX_MOTS) return Genre.AUCUNE;
         if (fold(precedent).trim().split("\\s+").length < MIN_MOTS_PRECEDENT) return Genre.AUCUNE;
@@ -54,7 +110,12 @@ public final class Suite {
         if (p.length() > 160) p = p.substring(0, 157).trim() + "…";
         return g == Genre.RENVOI
                 ? "[Il parle encore de ce qu'il disait juste avant : « " + p + " ». « ça » renvoie à ça : "
-                        + "réponds précisément sur ce sujet, en le nommant.]\n"
+                        + "réponds précisément sur ce sujet, en le nommant."
+                        + (DEMANDE.matcher(fold(user)).find()
+                                ? " Il te demande de l'aide : donne directement 2 ou 3 propositions concrètes, "
+                                        + "ne réponds pas seulement par une question."
+                                : "")
+                        + "]\n"
                 : "[Il continue ce qu'il racontait juste avant : « " + p + " ». Réagis à ce nouveau détail "
                         + "en gardant le fil.]\n";
     }

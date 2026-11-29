@@ -111,6 +111,88 @@ public final class Premisses {
      * autre chose ; sinon null.
      */
     public static String faussePremisse(String user, JSONObject moi) {
+        Premisse p = detecte(user, moi);
+        return p == null ? null : p.ligne();
+    }
+
+    /** Fausse prémisse relevée : l'objet, la vraie valeur (fiche), ce qu'il a dit. */
+    public static final class Premisse {
+        public final String objet, vrai, dit;
+
+        Premisse(String objet, String vrai, String dit) {
+            this.objet = objet;
+            this.vrai = vrai;
+            this.dit = dit;
+        }
+
+        /**
+         * Consigne au modèle : la remarque est écrite par le CODE ({@link #avecRemarque}).
+         * (Banc 2026-11-29 : l'E2B ignorait la consigne « fais-le remarquer ».)
+         */
+        public String ligne() {
+            return "[Tu as DÉJÀ fait remarquer que son " + libelle(objet) + " est " + vrai + ", pas « " + dit
+                    + " » : ne le redis pas. Réponds à ce qu'il demande en partant du vrai appareil, "
+                    + vrai + ", sans parler de « " + dit + " ».]\n";
+        }
+
+        /** La remarque écrite par le code. */
+        public String remarque() {
+            return "Tiens, je croyais que ton " + libelle(objet) + " était " + vrai + ", pas " + article(dit) + " ?";
+        }
+    }
+
+    private static String article(String dit) {
+        String d = dit.trim();
+        if (d.isEmpty()) return d;
+        // « iphone 15 pro » → « un iPhone 15 Pro » (casse des marques courantes, sinon majuscule initiale)
+        String[] w = d.split(" ");
+        StringBuilder sb = new StringBuilder("un");
+        for (String x : w) {
+            String y = x.equals("iphone") ? "iPhone" : x.equals("ipad") ? "iPad" : x.equals("macbook") ? "MacBook"
+                    : x.matches("[a-z].*") ? Character.toUpperCase(x.charAt(0)) + x.substring(1) : x;
+            sb.append(' ').append(y);
+        }
+        return sb.toString();
+    }
+
+    /** Phrases du modèle qui refont la remarque (« je te croyais sur… », « il me semblait… »). */
+    static final Pattern REMARQUE_MODELE = Pattern.compile(
+            "(?<![a-z])(je te croyais|je croyais que|il me semblait|tu n'as pas un|tu n'avais pas un"
+                    + "|pas un iphone|tiens, ton|d'apres ce que je sais)(?![a-z])");
+
+    /** La remarque du code devant la réponse du modèle (débarrassée de sa propre remarque). */
+    public static String avecRemarque(String out, Premisse p) {
+        if (p == null) return out;
+        StringBuilder kept = new StringBuilder();
+        String src = out == null ? "" : out;
+        Matcher m = PHRASE.matcher(src);
+        while (m.find()) {
+            String ph = m.group();
+            // Sa propre remarque, ou toute phrase qui reparle de l'objet faux (« iPhone ») : retirée.
+            // (Banc PC 2026-11-29 : « tu as encore oublié qu'on t'a déjà signalé… i Phone 15 Pro ? »)
+            if (!ph.trim().isEmpty() && !REMARQUE_MODELE.matcher(fold(ph)).find() && !citeObjetFaux(ph, p)) {
+                kept.append(ph.trim()).append(' ');
+            }
+            if (m.end() >= src.length()) break;
+        }
+        String rest = kept.toString().trim();
+        if (rest.isEmpty()) return p.remarque();
+        return p.remarque() + " " + Character.toUpperCase(rest.charAt(0)) + rest.substring(1);
+    }
+
+    /** La phrase cite un mot de l'objet faux absent de la vraie valeur (« iphone » / « i phone »). */
+    static boolean citeObjetFaux(String phrase, Premisse p) {
+        String f = fold(phrase).replaceAll("\\bi\\s+phone\\b", "iphone");
+        Set<String> vrais = motsCles(p.vrai);
+        for (String w : motsCles(p.dit)) {
+            if (vrais.contains(w) || w.length() < 3) continue;
+            if (Pattern.compile("(?<![a-z0-9])" + Pattern.quote(w) + "(?![a-z0-9])").matcher(f).find()) return true;
+        }
+        return false;
+    }
+
+    /** La fausse prémisse du message d'après la fiche « moi », ou null. */
+    public static Premisse detecte(String user, JSONObject moi) {
         if (user == null || moi == null) return null;
         String f = fold(user);
         for (String[] o : OBJETS) {
@@ -127,9 +209,7 @@ public final class Premisses {
             boolean commun = false;
             for (String w : motsDit) if (motsVrai.contains(w)) { commun = true; break; }
             if (commun) continue;
-            return "[Attention : d'après ce que tu sais, son " + libelle(o[0]) + " est " + vrai
-                    + ", pas « " + dit + " ». Fais-le remarquer gentiment en une phrase (« Tiens, je te "
-                    + "croyais sur " + vrai + " ? ») avant de répondre.]\n";
+            return new Premisse(o[0], vrai, dit);
         }
         return null;
     }

@@ -37,4 +37,20 @@ public class ChatbotFausseActionTest {
         String seul = "C'est noté !";
         assertEquals(seul, ChatbotVoice.stripFakeActions(seul));
     }
+
+    /** Banc E2B 2026-11-29 : une seule phrase, la fausse action au milieu. */
+    @Test
+    public void unePhrase_retireLaPropositionSeulement() {
+        assertEquals("Cool, on se passe à l'ananas et aux blagues, ça promet.",
+                ChatbotVoice.stripFakeActions("Cool, j'ai bien noté le format, on se passe à l'ananas et aux blagues, ça promet."));
+        assertEquals("Ok, on enchaîne comme prévu.",
+                ChatbotVoice.stripFakeActions("Ok, je note ça, et on enchaîne comme prévu."));
+    }
+
+    @Test
+    public void garderEnTete() {
+        assertEquals("Pas de souci. Ça promet.", ChatbotVoice.stripFakeActions("Pas de souci, je garde bien le format en tête. Ça promet."));
+        String ok = "Garde la tête froide, ça va bien se passer.";
+        assertEquals(ok, ChatbotVoice.stripFakeActions(ok));
+    }
 }

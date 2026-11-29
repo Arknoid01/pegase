@@ -54,7 +54,7 @@ public final class ThoughtPrompt {
         StringBuilder sb = new StringBuilder("\n\n");
         String ctx = context(mentionsTime(userMessage) ? now : null, lastAssistant, memories);
         if (!ctx.isEmpty()) sb.append("[Pour ta pensée seulement : ").append(ctx).append("]\n");
-        sb.append("Format obligatoire : commence TOUJOURS par <pensée>ton monologue intérieur, 2 à 4 ")
+        sb.append("Commence TOUJOURS ta réponse par <pensée>ton monologue intérieur, 2 à 4 ")
                 .append("phrases courtes à la première personne, spontané et familier, comme une vraie ")
                 .append("pensée qui passe : ta première réaction (surprise, amusement, doute, inquiétude…), ")
                 .append("ce qui te frappe dans son message, ce que tu sais déjà ou ce que ta recherche a ")
