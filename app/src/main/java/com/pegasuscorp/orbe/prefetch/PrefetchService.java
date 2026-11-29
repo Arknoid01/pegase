@@ -273,10 +273,13 @@ public final class PrefetchService {
         try {
             String key = ApiKeyStore.getNasaApiKey(ctx);
             if (key == null || key.isEmpty()) key = "DEMO_KEY";
-            String urlStr = "https://api.nasa.gov/planetary/apod?api_key=" + key;
-            JSONObject res = HttpJson.get(urlStr);
-            String title = res.optString("title", "Sans titre");
-            String explanation = res.optString("explanation", "");
+            com.pegasuscorp.orbe.tools.knowledge.ApodClient.Apod apod =
+                    com.pegasuscorp.orbe.tools.knowledge.ApodClient.fetch(key);
+            String title = apod.title.isEmpty() ? "Photo astronomique du jour" : apod.title;
+            String explanation = apod.explanation;
+            String french = com.pegasuscorp.orbe.tools.knowledge.NasaReplyHelper
+                    .toFrenchBlocking(ctx, title, explanation, 60_000);
+            if (french != null) return "Photo NASA du jour : " + french;
             if (explanation.length() > 400) {
                 explanation = explanation.substring(0, 400) + "…";
             }

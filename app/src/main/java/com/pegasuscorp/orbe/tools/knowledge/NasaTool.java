@@ -44,51 +44,20 @@ public final class NasaTool implements Tool {
         final String finalKey = key;
         io.execute(() -> {
             try {
-                String urlStr = "https://api.nasa.gov/planetary/apod?api_key=" + finalKey;
-                HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(8000);
-
-                int code = conn.getResponseCode();
-                BufferedReader br = new BufferedReader(new InputStreamReader(
-                        code < 400 ? conn.getInputStream() : conn.getErrorStream(), "UTF-8"));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = br.readLine()) != null) sb.append(line);
-                br.close();
-
-                if (code >= 400) {
-                    cb.onError("Erreur NASA " + code);
-                    return;
-                }
-
-                JSONObject res = new JSONObject(sb.toString());
-                String title       = res.optString("title", "Sans titre");
-                String explanation = res.optString("explanation", "");
-                String imageUrl    = res.optString("url", "");      // URL image du jour
-                String hdUrl       = res.optString("hdurl", imageUrl); // HD si dispo
-                String thumbUrl    = res.optString("thumbnail_url", "");
-                String mediaType   = res.optString("media_type", "image");
-
+                // API d'abord, page science.nasa.gov/apod/ en secours (API cassée depuis la
+                // migration : logo à la place de la photo, titre « NASA Science », erreurs 500).
+                ApodClient.Apod apod = ApodClient.fetch(finalKey);
+                String title = apod.title.isEmpty() ? "Photo astronomique du jour" : apod.title;
+                String explanation = apod.explanation;
                 // Tronque l'explication pour ne pas saturer le contexte
                 if (explanation.length() > 800) explanation = explanation.substring(0, 800);
+                String displayUrl = apod.imageUrl;
 
-                // Préférer l'URL standard (souvent ~1 Mo) — le HD peut échouer
-                // au téléchargement / décodage sur mobile.
-                String displayUrl = "";
-                if ("image".equals(mediaType)) {
-                    if (!imageUrl.isEmpty()) displayUrl = imageUrl;
-                    else if (!hdUrl.isEmpty()) displayUrl = hdUrl;
-                } else if ("video".equals(mediaType) && !thumbUrl.isEmpty()) {
-                    displayUrl = thumbUrl;
-                } else if (!imageUrl.isEmpty() && imageUrl.startsWith("http")) {
-                    displayUrl = imageUrl;
-                }
-                if (displayUrl.startsWith("http://")) {
-                    displayUrl = "https://" + displayUrl.substring(7);
-                }
-
-                String summary = "NASA APOD du jour (traduis et résume en 2-3 phrases en français oral) :\n"
+                // Description en français dès l'outil : la discussion écrite n'affichait que
+                // « Voici la photo NASA du jour » et le brief recopiait l'anglais (2026-11-29).
+                String french = NasaReplyHelper.toFrenchBlocking(ctx, title, explanation, 60_000);
+                String summary = french != null ? french
+                        : "NASA APOD du jour (traduis et résume en 2-3 phrases en français oral) :\n"
                         + "Titre : " + title + "\n"
                         + "Explication : " + explanation;
 
@@ -99,7 +68,7 @@ public final class NasaTool implements Tool {
                 }
 
             } catch (Exception e) {
-                cb.onError("Impossible de contacter la NASA : " + e.getMessage());
+                cb.onError("La NASA ne répond pas pour l'instant (" + e.getMessage() + ").");
             }
         });
     }

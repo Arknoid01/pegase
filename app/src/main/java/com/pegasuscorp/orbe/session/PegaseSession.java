@@ -1818,8 +1818,12 @@ public class PegaseSession {
 
         // Outil direct (voix / JSON) — pas de synthèse agentique
         if (result.kind == ToolResult.Kind.IMAGE_URL) {
-            // Évite d'injecter le brief anglais APOD dans l'historique / TTS.
-            String placeholder = "Voici la photo NASA du jour.";
+            // Évite d'injecter le brief anglais APOD dans l'historique / TTS ; la description
+            // française (traduite par l'outil depuis 2026-11-29) est affichée telle quelle.
+            String txt = result.text == null ? "" : result.text.trim();
+            boolean englishBrief = txt.isEmpty() || txt.contains("NASA APOD")
+                    || txt.contains("Explication :");
+            String placeholder = englishBrief ? "Voici la photo NASA du jour." : txt;
             conv.recordToolReply(placeholder);
             publishReasoningForReply(placeholder);
             if (exit) {
