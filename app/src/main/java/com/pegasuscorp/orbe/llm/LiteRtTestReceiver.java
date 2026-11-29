@@ -24,7 +24,15 @@ public final class LiteRtTestReceiver extends BroadcastReceiver {
     static final String ACTION_CHAT = "com.pegasuscorp.orbe.LITERT_CHAT";
     static final String ACTION_HALLU = "com.pegasuscorp.orbe.CHATBOT_HALLU";
     static final String HALLU_FILE = "/data/local/tmp/litert/hallu_cases.txt";
+    static final String ACTION_CONV = "com.pegasuscorp.orbe.CHATBOT_CONV";
+    /** Conversations du banc multi-tours : [{"id":"…","tours":["…","…"]}, …] (hors dépôt). */
+    static final String CONV_FILE = "/data/local/tmp/litert/conv_cases.json";
     static final String CASES_FILE = "/data/local/tmp/litert/cases_fixed.tsv";
+    /** Carnet (mémoire qui s'écrit seule) : voir chatbot/CarnetDebug. */
+    static final String ACTION_CARNET_EXTRACT = "com.pegasuscorp.orbe.CARNET_EXTRACT";
+    static final String ACTION_CARNET_PASSE = "com.pegasuscorp.orbe.CARNET_PASSE";
+    static final String ACTION_CARNET_DUMP = "com.pegasuscorp.orbe.CARNET_DUMP";
+    static final String ACTION_MEMOIRE = "com.pegasuscorp.orbe.MEMOIRE_CASES";
     /** Emplacement de test du modèle (poussé avec adb, lisible par l'app en debug). */
     static final String TEST_MODEL = "/data/local/tmp/litert/gemma-4-E2B-it.litertlm";
 
@@ -69,6 +77,44 @@ public final class LiteRtTestReceiver extends BroadcastReceiver {
                     Log.e(TAG, "CHAT ECHEC " + t);
                 }
             }, "litert-chat").start();
+            return;
+        }
+        if (ACTION_CARNET_EXTRACT.equals(intent.getAction())) {
+            final Context app = ctx.getApplicationContext();
+            final boolean local = !"pc".equals(intent.getStringExtra("engine"));
+            new Thread(() -> com.pegasuscorp.orbe.chatbot.CarnetDebug.extraire(app, local), "carnet-extract").start();
+            return;
+        }
+        if (ACTION_CARNET_PASSE.equals(intent.getAction())) {
+            com.pegasuscorp.orbe.chatbot.CarnetStore.banc = intent.getBooleanExtra("banc", false);
+            com.pegasuscorp.orbe.chatbot.CarnetWorker.lancer(ctx.getApplicationContext(), true);
+            return;
+        }
+        if (ACTION_CARNET_DUMP.equals(intent.getAction())) {
+            com.pegasuscorp.orbe.chatbot.CarnetStore.banc = intent.getBooleanExtra("banc", false);
+            com.pegasuscorp.orbe.chatbot.CarnetDebug.dump(ctx.getApplicationContext());
+            return;
+        }
+        if (ACTION_MEMOIRE.equals(intent.getAction())) {
+            final Context app = ctx.getApplicationContext();
+            final boolean local = "local".equals(intent.getStringExtra("engine"));
+            final String only = intent.getStringExtra("only");
+            new Thread(() -> com.pegasuscorp.orbe.chatbot.CarnetDebug.memoire(app, local, only), "banc-memoire").start();
+            return;
+        }
+        if (ACTION_CONV.equals(intent.getAction())) {
+            final Context app = ctx.getApplicationContext();
+            final boolean local = "local".equals(intent.getStringExtra("engine"));
+            final String only = intent.getStringExtra("only");
+            final boolean bavard = intent.getBooleanExtra("bavard", true);
+            new Thread(() -> {
+                com.pegasuscorp.orbe.chatbot.ChatbotVoice.bavard = bavard;
+                try {
+                    runConversations(app, local, only);
+                } finally {
+                    com.pegasuscorp.orbe.chatbot.ChatbotVoice.bavard = true;
+                }
+            }, "chatbot-conv").start();
             return;
         }
         if (ACTION_HALLU.equals(intent.getAction())) {
@@ -248,10 +294,64 @@ public final class LiteRtTestReceiver extends BroadcastReceiver {
     }
 
     /**
+     * Banc multi-tours : chaque conversation de {@link #CONV_FILE} est rejouée tour après tour
+     * dans le vrai chemin de discussion, avec l'historique qui s'accumule. engine=local force
+     * le modèle du téléphone (E2B) ; sinon le PC s'il répond. Une ligne JSON par tour, tag
+     * PegaseConv, puis « CONV FIN ».
+     */
+    static void runConversations(Context ctx, boolean local, String only) {
+        LocalLlmServer.benchForceLocal = local;
+        com.pegasuscorp.orbe.chatbot.CarnetStore.banc = true;   // ne pas mêler le banc au vrai carnet
+        try {
+            com.pegasuscorp.orbe.chat.LocalServerChatBackend b =
+                    new com.pegasuscorp.orbe.chat.LocalServerChatBackend(ctx);
+            String json = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(CONV_FILE)), java.nio.charset.StandardCharsets.UTF_8);
+            org.json.JSONArray convs = new org.json.JSONArray(json);
+            for (int c = 0; c < convs.length(); c++) {
+                JSONObject conv = convs.getJSONObject(c);
+                String id = conv.optString("id", "c" + c);
+                if (only != null && !only.isEmpty() && !only.equals(id)) continue;
+                org.json.JSONArray tours = conv.getJSONArray("tours");
+                java.util.List<com.pegasuscorp.orbe.chat.ChatBackend.Turn> history = new java.util.ArrayList<>();
+                for (int i = 0; i < tours.length(); i++) {
+                    String user = tours.getString(i);
+                    JSONObject o = new JSONObject().put("conv", id).put("i", i).put("user", user);
+                    long t0 = System.currentTimeMillis();
+                    String out;
+                    try {
+                        out = b.benchTurn(history, user);
+                        o.put("out", out);
+                    } catch (Throwable t) {
+                        out = "";
+                        o.put("err", String.valueOf(t));
+                    }
+                    o.put("ms", System.currentTimeMillis() - t0)
+                            .put("engine", LocalLlmServer.get(ctx).engineLabel());
+                    JSONObject src = com.pegasuscorp.orbe.chat.LocalServerChatBackend.lastSource;
+                    if (src != null) o.put("source", src);
+                    String raw = b.benchRawForTest();
+                    if (raw != null && !raw.equals(out)) o.put("raw", raw);
+                    Log.i("PegaseConv", "CONV " + o);
+                    history.add(new com.pegasuscorp.orbe.chat.ChatBackend.Turn(true, user));
+                    if (!out.isEmpty()) history.add(new com.pegasuscorp.orbe.chat.ChatBackend.Turn(false, out));
+                }
+            }
+        } catch (Throwable t) {
+            Log.e("PegaseConv", "CONV ERREUR " + t);
+        } finally {
+            LocalLlmServer.benchForceLocal = false;
+            com.pegasuscorp.orbe.chatbot.CarnetStore.banc = false;
+            Log.i("PegaseConv", "CONV FIN");
+        }
+    }
+
+    /**
      * Banc des faits inventés : chaque phrase de {@link #HALLU_FILE} passe n fois par le vrai
      * chemin de discussion (chatbot puis E2B). Une ligne JSON par réponse, tag PegaseHallu.
      */
     static void runHallu(Context ctx, int n) {
+        com.pegasuscorp.orbe.chatbot.CarnetStore.banc = true;
         try {
             com.pegasuscorp.orbe.chat.LocalServerChatBackend b =
                     new com.pegasuscorp.orbe.chat.LocalServerChatBackend(ctx);
@@ -285,6 +385,8 @@ public final class LiteRtTestReceiver extends BroadcastReceiver {
             Log.i("PegaseHallu", "HALLU FIN");
         } catch (Throwable t) {
             Log.e("PegaseHallu", "HALLU ERREUR", t);
+        } finally {
+            com.pegasuscorp.orbe.chatbot.CarnetStore.banc = false;
         }
     }
 }

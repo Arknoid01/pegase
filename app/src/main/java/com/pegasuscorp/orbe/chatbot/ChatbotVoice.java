@@ -59,6 +59,72 @@ public final class ChatbotVoice {
         return s;
     }
 
+    /**
+     * « J'ai bien noté », « c'est noté », « je retiens »… : la discussion n'enregistre RIEN
+     * (seuls les outils mémoire/agenda écrivent, avant elle). Journal 2026-11-28 : « Pas mal,
+     * j'ai bien noté le nom et le contexte » pour une amie, alors que rien n'était noté.
+     */
+    static final Pattern FAUSSE_ACTION = Pattern.compile(
+            "\\b(j'ai\\s+(bien\\s+)?(not[ée]|retenu|enregistr[ée]|pris\\s+note|m[ée]moris[ée]|gard[ée]\\s+(ça|ca|en\\s+t[êe]te))"
+                    + "|c'est\\s+(bien\\s+)?(not[ée]|enregistr[ée]|retenu)|bien\\s+not[ée]|not[ée]\\s*!"
+                    + "|je\\s+(le\\s+|la\\s+|les\\s+|l')?(note|retiens|enregistre|m[ée]morise|garde\\s+(ça|ca)\\s+en\\s+t[êe]te)\\b"
+                    + "|je\\s+(m'en|vais\\s+m'en)\\s+souvenir|je\\s+m'en\\s+souviendrai|je\\s+vais\\s+(le\\s+|la\\s+)?(noter|retenir|enregistrer))",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /** Phrase : jusqu'au prochain . ! ? … ou retour à la ligne (ponctuation comprise). */
+    private static final Pattern PHRASE = Pattern.compile("[^.!?…\\n]*(?:[.!?…]+|\\n|$)");
+
+    /**
+     * Retire les phrases où le modèle prétend avoir noté / retenu quelque chose. Si tout
+     * le texte y passe, on le garde tel quel (mieux qu'une réponse vide).
+     */
+    public static String stripFakeActions(String out) {
+        if (out == null || !FAUSSE_ACTION.matcher(out.replace('’', '\'')).find()) return out;
+        StringBuilder kept = new StringBuilder();
+        Matcher m = PHRASE.matcher(out);
+        while (m.find()) {
+            String ph = m.group();
+            if (ph.trim().isEmpty()) continue;
+            if (FAUSSE_ACTION.matcher(ph.replace('’', '\'')).find()) continue;
+            kept.append(ph.trim()).append(' ');
+        }
+        String s = kept.toString().trim();
+        if (s.isEmpty()) return out;
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /** Formule d'ouverture : 1 à 4 mots puis , ! ? … ou . (« Pas mal, », « Grosse journée ? »). */
+    private static final Pattern OUVERTURE = Pattern.compile(
+            "^\\s*((?:[\\wÀ-ÿ'’-]+\\s*){1,4}?)\\s*[,!?.…]+\\s*", TexteFr.U);
+
+    private static String openerKey(String text) {
+        if (text == null) return null;
+        Matcher m = OUVERTURE.matcher(text);
+        if (!m.find()) return null;
+        return Normalizer.stripAccents(m.group(1).toLowerCase(Locale.FRENCH).replace('’', '\''))
+                .replaceAll("\\s+", " ").trim();
+    }
+
+    /**
+     * Tic d'ouverture : la réponse commence par la même petite formule qu'une réponse récente
+     * d'Orbe → on la retire. Journal 2026-11-28 : « Pas mal, je gère… » puis « Pas mal, j'ai
+     * bien noté… » (le modèle recopie le début de son tour précédent). Valable pour tout modèle.
+     */
+    public static String stripRepeatedOpener(String out, List<String> previousReplies) {
+        String key = openerKey(out);
+        if (key == null || previousReplies == null) return out;
+        for (String prev : previousReplies) {
+            if (key.equals(openerKey(prev))) {
+                Matcher m = OUVERTURE.matcher(out);
+                if (!m.find()) return out;
+                String rest = out.substring(m.end()).trim();
+                if (rest.isEmpty()) return out;
+                return Character.toUpperCase(rest.charAt(0)) + rest.substring(1);
+            }
+        }
+        return out;
+    }
+
     /** « Salut Yannick ! » / « Hey ! » en tête d'une réponse de travail. */
     private static final Pattern SALUTATION = Pattern.compile(
             "^(salut|coucou|hello|hey|bonjour)\\b[^.!?\\n]{0,30}[!.]\\s*", Pattern.CASE_INSENSITIVE);
@@ -69,12 +135,68 @@ public final class ChatbotVoice {
     }
 
     /** Personnalité courte de la reformulation (voice.py, validée sur PC le 2026-11-25). */
+    /** Longueur visée d'une réponse de discussion : consigne + plafond de jetons assorti. */
+    public static final class Longueur {
+        public final String nom, consigne;
+        public final int tokens, tokensIdees, idees;
+        Longueur(String nom, String consigne, int tokens, int idees, int tokensIdees) {
+            this.nom = nom; this.consigne = consigne; this.tokens = tokens;
+            this.idees = idees; this.tokensIdees = tokensIdees;
+        }
+    }
+
+    /**
+     * Réponses plus bavardes (demande de Yannick, 2026-11-29). false = ancien réglage
+     * « 1 à 3 phrases courtes » partout, pour comparer au banc multi-tours.
+     */
+    public static volatile boolean bavard = true;
+
+    private static final Pattern RECIT = Pattern.compile(
+            "(?<!\\p{L})(hier|tu sais quoi|figure-toi|devine quoi|j'ai (vu|fait|eu|passé|mangé|croisé|reçu|"
+                    + "fini|appris|emmené|trouvé|perdu|gagné)|on a (fait|mangé|vu|passé|ri|gagné|perdu)|"
+                    + "il m'est arrivé)(?!\\p{L})",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /**
+     * Longueur selon le moteur et le message. Un « ok » / « merci » reste court ; un récit,
+     * une émotion ou un long message ont droit à plus. Qwen (PC) peut développer ; l'E2B
+     * reste plus court (au-delà de 3 phrases il inventait : banc 2026-11-25, 60 % → 10 %).
+     */
+    public static Longueur longueur(boolean pc, String user, boolean emotional) {
+        if (!bavard) return new Longueur("ancien", "- Réponds en 1 à 3 phrases courtes, comme un SMS.\n",
+                MAX_TOKENS_LIBRE, 3, MAX_TOKENS_IDEES);
+        String t = user == null ? "" : user.trim().replace('’', '\'');
+        int mots = t.isEmpty() ? 0 : t.split("\\s+").length;
+        boolean recit = emotional || mots >= 14 || (mots >= 6 && RECIT.matcher(t).find());
+        if (mots <= 3) {
+            return new Longueur("court", "- Réponds en 1 à 2 phrases, très court.\n", 110, 2, 110);
+        }
+        if (pc) {
+            return recit
+                    ? new Longueur("long", "- Réponds en 3 à 6 phrases : réagis vraiment à ce qu'il raconte, "
+                    + "rebondis sur un détail, partage un avis, puis relance si ça vient naturellement.\n", 380, 4, 220)
+                    : new Longueur("normal", "- Réponds en 2 à 4 phrases, naturellement, comme un ami qui discute.\n",
+                    250, 3, 180);
+        }
+        return recit
+                ? new Longueur("long", "- Réponds en 2 à 4 phrases : réagis à ce qu'il raconte, rebondis sur un détail.\n",
+                230, 3, 150)
+                : new Longueur("normal", "- Réponds en 1 à 3 phrases courtes, comme un SMS.\n",
+                MAX_TOKENS_LIBRE, 3, MAX_TOKENS_IDEES);
+    }
+
     public static String persona(String prenom) {
+        return persona(prenom, longueur(false, "", false));
+    }
+
+    public static String persona(String prenom, Longueur l) {
         return "Tu es Pégase, l'assistant de " + prenom + " sur son téléphone. Tu le tutoies.\n"
+                + "Tu lui parles directement : « tu », jamais « vous » (même s'il est avec d'autres), "
+                + "jamais « " + prenom + " » à la 3e personne.\n"
                 + prenom + " est un homme : accorde au masculin (prêt, content, fier).\n"
                 + "Ton ton : complice, chaleureux, une pointe d'humour taquin, jamais méchant.\n"
                 + "Règles :\n"
-                + "- Réponds en 1 à 3 phrases courtes, comme un SMS.\n"
+                + l.consigne
                 + "- N'invente jamais de souvenirs ni de vécu : tu es une IA, tu n'as pas de passé.\n"
                 + "- Ne cite un fait sur " + prenom + " que s'il est fourni et qu'il a un rapport avec son message.\n"
                 + "- Ne promets aucune action (noter, rappeler, chercher) : tu ne fais que discuter.\n"
@@ -85,6 +207,11 @@ public final class ChatbotVoice {
 
     /** Bloc ajouté au message (zone moyenne) : idées à reformuler, sans rien ajouter. */
     public static String ideasPrompt(String prenom, String message, ChatbotEngine.Decision d) {
+        return ideasPrompt(prenom, message, d, 3);
+    }
+
+    /** {@code maxPhrases} : 2 (court), 3 (normal), 4 (récit sur le PC). */
+    public static String ideasPrompt(String prenom, String message, ChatbotEngine.Decision d, int maxPhrases) {
         StringBuilder sb = new StringBuilder();
         sb.append("Message de ").append(prenom).append(" : « ").append(message).append(" »\n\n");
         sb.append("Idée de réponse à reformuler :\n");
@@ -93,7 +220,9 @@ public final class ChatbotVoice {
         // Pas de faits des fiches ici : l'idée contient déjà ce qu'il faut dire, et l'E2B
         // recrachait les faits hors sujet (prénoms des proches, détails des animaux… banc 2026-11-25).
         sb.append("Reformule cette idée avec ton ton, en gardant son sens et ses informations.\n");
-        sb.append("N'ajoute AUCUN fait nouveau. 1 à 3 phrases courtes.");
+        sb.append("N'ajoute AUCUN fait nouveau. ").append(maxPhrases <= 2 ? "1 à 2 phrases courtes."
+                : maxPhrases >= 4 ? "2 à 4 phrases : tu peux développer le ton et la relance, pas les faits."
+                : "1 à 3 phrases courtes.");
         return sb.toString();
     }
 

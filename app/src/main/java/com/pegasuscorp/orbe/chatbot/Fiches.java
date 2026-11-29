@@ -20,6 +20,8 @@ public final class Fiches {
 
     public static final class Entite {
         public final String id, type, nom, role, etat, suite;
+        /** « m » / « f » / "" (inconnu) : renvois « il / elle » et accords. */
+        public final String genre;
         public final List<String> faits;
 
         Entite(JSONObject o) {
@@ -29,6 +31,7 @@ public final class Fiches {
             role = o.optString("role", "");
             etat = o.optString("etat", "");
             suite = o.optString("suite", "");
+            genre = o.optString("genre", "");
             faits = strings(o.optJSONArray("faits"));
         }
 
@@ -87,6 +90,29 @@ public final class Fiches {
             }
         }
         return found;
+    }
+
+    /** Entités citées, dans l'ordre où elles apparaissent dans le message (texte sans accents). */
+    public List<Entite> findInOrder(String key) {
+        java.util.Map<String, Integer> pos = new java.util.HashMap<>();
+        java.util.Map<String, Entite> byId = new java.util.HashMap<>();
+        for (int i = 0; i < aliasPats.size(); i++) {
+            Entite e = aliasEnt.get(i);
+            java.util.regex.Matcher m = aliasPats.get(i).matcher(key);
+            if (m.find()) {
+                Integer old = pos.get(e.id);
+                if (old == null || m.start() < old) pos.put(e.id, m.start());
+                byId.put(e.id, e);
+            }
+        }
+        List<Entite> out = new ArrayList<>(byId.values());
+        out.sort((a, b) -> pos.get(a.id) - pos.get(b.id));
+        return out;
+    }
+
+    public Entite byId(String id) {
+        for (Entite e : entites) if (e.id.equals(id)) return e;
+        return null;
     }
 
     public String prenom() {

@@ -30,8 +30,8 @@ public final class ThoughtPrompt {
                     + "réponds quand même pour de vrai.",
             "Bonne question, mais je ne suis pas sûr à cent pour cent. Je dis ce que je sais et je "
                     + "préviens honnêtement là où ça devient flou.",
-            "Il est tard et il écrit encore, il doit avoir la tête pleine. Je reste doux, quelques "
-                    + "phrases, et je n'en rajoute pas.",
+            "Il me raconte un bout de sa journée, ça a l'air de lui faire plaisir. Je réagis pour de "
+                    + "vrai, je rebondis sur un détail et je le laisse continuer.",
             "Oh, il revient sur ce dont on parlait tout à l'heure. Je reprends le fil au lieu de tout "
                     + "réexpliquer. Il aime bien quand je me souviens.",
     };
@@ -41,8 +41,18 @@ public final class ThoughtPrompt {
      * @param memories      souvenirs retrouvés pour ce message (peut être null)
      */
     public static String forPc(Random rnd, Calendar now, String lastAssistant, String memories) {
+        return forPc(rnd, now, lastAssistant, memories, null);
+    }
+
+    /**
+     * L'heure n'est donnée que si son message parle du temps : sinon Qwen la recase partout
+     * (banc 2026-11-29 à 1 h : « aventurier nocturne », « tu devrais dormir, le comptable peut
+     * attendre » au lieu d'aider à préparer le rendez-vous).
+     */
+    public static String forPc(Random rnd, Calendar now, String lastAssistant, String memories,
+            String userMessage) {
         StringBuilder sb = new StringBuilder("\n\n");
-        String ctx = context(now, lastAssistant, memories);
+        String ctx = context(mentionsTime(userMessage) ? now : null, lastAssistant, memories);
         if (!ctx.isEmpty()) sb.append("[Pour ta pensée seulement : ").append(ctx).append("]\n");
         sb.append("Format obligatoire : commence TOUJOURS par <pensée>ton monologue intérieur, 2 à 4 ")
                 .append("phrases courtes à la première personne, spontané et familier, comme une vraie ")
@@ -51,10 +61,21 @@ public final class ThoughtPrompt {
                 .append("donné, puis comment tu vas t'y prendre. Tu as du caractère : complice, un peu ")
                 .append("taquin, honnête quand tu doutes. Pas de jargon ni d'analyse de psy, ")
                 .append("n'invente rien sur lui</pensée>, puis écris ta réponse avec tes propres mots ")
+                .append("(ne parle de l'heure, de la nuit ou du sommeil que si LUI en parle) ")
                 .append("(ne reprends jamais l'exemple). Exemple de pensée seulement : <pensée>")
                 .append(EXAMPLES[rnd.nextInt(EXAMPLES.length)])
                 .append("</pensée>");
         return sb.toString();
+    }
+
+    private static final java.util.regex.Pattern TEMPS = java.util.regex.Pattern.compile(
+            "(?<!\\p{L})(heures?|tard|tôt|nuit|minuit|dormir|dors|dodo|coucher|couche|réveil|réveillé|"
+                    + "insomnie|sommeil|fatigué|crevé|matin)(?!\\p{L})",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+
+    /** Le message parle du moment ou du sommeil (« il est tard », « je vais dormir »…). */
+    static boolean mentionsTime(String userMessage) {
+        return userMessage != null && TEMPS.matcher(userMessage).find();
     }
 
     /** Contexte vrai et court : moment, dernier échange, souvenir. */

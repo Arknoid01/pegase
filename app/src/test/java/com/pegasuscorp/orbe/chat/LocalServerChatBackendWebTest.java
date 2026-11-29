@@ -52,6 +52,14 @@ public class LocalServerChatBackendWebTest {
                 LocalServerChatBackend.trimUnfinished("Oui. Et puis il est parti loin dans la forêt sans jamais revenir"));
     }
 
+    /** finish_reason « length » : la fin de phrase compte, même courte. */
+    @Test public void reponseVraimentCoupee() {
+        assertEquals("Oui.", LocalServerChatBackend.trimTruncated(
+                "Oui. Et puis il est parti loin dans la forêt sans jamais revenir"));
+        assertEquals("Il est parti loin…", LocalServerChatBackend.trimTruncated("Il est parti loin,"));
+        assertEquals("Fini !", LocalServerChatBackend.trimTruncated("Fini !"));
+    }
+
     @Test public void jamaisDeDecisionParLeModele() {
         for (String s : new String[]{"Qui es-tu ?", "c'est quoi Godot ?", "ok et donc ?", "comment ça marche ?"})
             org.junit.Assert.assertNotEquals(LocalServerChatBackend.WEB_ASK, n(s));

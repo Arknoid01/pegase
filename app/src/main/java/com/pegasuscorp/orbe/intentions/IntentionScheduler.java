@@ -23,6 +23,7 @@ public final class IntentionScheduler {
         Context app = ctx.getApplicationContext();
         IntentionEventReceiver.register(app);
         com.pegasuscorp.orbe.sms.SmsAutoCleaner.registerScreenOff(app);
+        com.pegasuscorp.orbe.chatbot.CarnetWorker.register(app);
         scheduleTick(app);
         if (!com.pegasuscorp.orbe.session.HomeLoadPolicy.deferLocationAtBoot(app)) {
             try {

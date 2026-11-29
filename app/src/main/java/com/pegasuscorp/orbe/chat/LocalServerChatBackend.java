@@ -193,6 +193,59 @@ public final class LocalServerChatBackend implements ChatBackend {
         return reply(new java.util.ArrayList<>(), user, null);
     }
 
+    /**
+     * Banc multi-tours (debug) : un tour d'une conversation rejouée. {@code history} contient
+     * les tours précédents (utilisateur / Orbe) ; le chatbot n'est remis à zéro qu'au 1er tour.
+     */
+    public String benchTurn(List<Turn> history, String user) throws Exception {
+        benchDecision = null; benchRaw = null; benchGuard = false; benchThought = null;
+        lastSource = null;
+        ChatbotEngine bot = ChatbotStore.of(app).get();
+        if (bot != null && history.isEmpty()) bot.resetConversation();
+        List<Turn> h = new java.util.ArrayList<>(history);
+        h.add(new Turn(true, user));   // reply() retire le dernier tour utilisateur
+        return reply(h, user, null);
+    }
+
+    /** Chemin de la dernière réponse (banque, reformule, libre…), pour le banc. */
+    public static volatile JSONObject lastSource;
+
+    /** Consignes et contraintes de la conversation en cours, tenues par le code. */
+    final ConversationState etat = new ConversationState();
+
+    /** Aucun tour avant le message en cours : nouvelle conversation, l'état repart de zéro. */
+    static boolean nouvelleConversation(List<Turn> history) {
+        int n = 0;
+        for (Turn t : history) if (!t.system) n++;
+        return n <= 1;
+    }
+
+    /** Entités actives du fil (renvois « il », « elle »). */
+    final FilEntites fil = new FilEntites();
+
+    private void preparerEtat(ChatbotEngine bot, List<Turn> history) {
+        if (nouvelleConversation(history)) {
+            etat.reset();
+            fil.reset();
+        }
+        if (bot != null && bot.fiches() != null) {
+            List<String> noms = new ArrayList<>();
+            for (com.pegasuscorp.orbe.chatbot.Fiches.Entite e : bot.fiches().entites) {
+                if ("projet".equals(e.type)) noms.add(e.nom);
+            }
+            etat.setNomsProjets(noms);
+        }
+    }
+
+    /** Réponse construite par le code (question sur le fil, levée de consigne) : sortie directe. */
+    private String reponseEtat(ChatbotEngine bot, String reply, String path) {
+        if (bot != null) bot.rememberSpoken(reply);
+        lastWebQuery = null;
+        journalSource(path, null, null);
+        etat.finDeTour();
+        return reply;
+    }
+
     private String reply(List<Turn> history, String userMessage, OnReply callback) throws Exception {
         String user = userMessage != null ? userMessage.trim() : "";
         // Chatbot hybride d'abord (règles + banque par sens + fiches, ≈15 ms) : une réponse
@@ -202,10 +255,52 @@ public final class LocalServerChatBackend implements ChatBackend {
         String finalStep = null;   // « Je prépare ma réponse… » : affiché juste avant l'écriture
         final ThoughtComposer pensee = new ThoughtComposer();
         boolean factualBypass = false;   // banque écartée pour une question factuelle
+        // État de la conversation (consignes, contraintes) : avant tout le reste.
+        final long now = System.currentTimeMillis();
+        ChatbotEngine botEtat = ChatbotStore.of(app).get();
+        preparerEtat(botEtat, history);
+        final com.pegasuscorp.orbe.chatbot.Fiches fiches = botEtat != null ? botEtat.fiches() : null;
+        // Renvoi (« il l'a bien acceptée ») : le nom de l'entité du fil s'ajoute à la CLÉ de
+        // recherche (banque, fiches, carnet), jamais au texte montré ni envoyé au modèle.
+        final String cle = fil.cle(user, fiches);
+        if (!cle.equals(user)) Log.i(TAG, "renvoi : clé de recherche « " + cle + " »");
+        // Suite du message précédent (« préparer ça », « Et Léa a ri… ») : dit au modèle,
+        // et la banque ne reformule pas (elle ne voit que le message seul).
+        final String precedentUser = previousUserText(history, user);
+        final Suite.Genre genreSuite = Suite.genre(user, precedentUser);
+        final String ligneSuite = Suite.ligne(user, precedentUser);
+        if (ligneSuite != null) Log.i(TAG, "suite du message précédent");
+        fil.noter(user, fiches);
+        final List<com.pegasuscorp.orbe.chatbot.Fiches.Entite> citees = fiches != null
+                ? fiches.findInOrder(Normalizer.normalize(cle).key) : new ArrayList<>();
+        // Carnet : phrases candidates et sujets du jour (fil à part, ≈ 1 ms).
         if (chatbotEligible(user)) {
+            List<String> sujets = new ArrayList<>();
+            for (com.pegasuscorp.orbe.chatbot.Fiches.Entite e : citees) sujets.add(e.nom);
+            com.pegasuscorp.orbe.chatbot.CarnetStore.of(app).noterMessage(user, fiches, sujets);
+        }
+        ConversationState.Observation obs = etat.observe(user, now);
+        if (obs.questionMeta) {
+            Log.i(TAG, "question sur le fil : réponse construite par le code");
+            return reponseEtat(botEtat, etat.reponseMeta(now), "etat_conversation");
+        }
+        if (!obs.consignesLevees.isEmpty() && user.split("\\s+").length <= 12) {
+            return reponseEtat(botEtat, ConversationState.accuseLevee(obs.consignesLevees), "etat_levee");
+        }
+        if (obs.changed()) Log.i(TAG, "état : +" + obs.contraintesAjoutees.size() + " contrainte(s), +"
+                + obs.consignesAjoutees.size() + " consigne(s), -" + obs.consignesLevees.size());
+        // Reproche (« à côté de la plaque ») ou fausse prémisse (« mon téléphone c'est un iPhone ») :
+        // pas de réponse toute faite de la banque, une consigne précise au modèle.
+        final boolean reproche = Premisses.reproche(user);
+        final String premisse = botEtat != null && botEtat.fiches() != null
+                ? Premisses.faussePremisse(user, Premisses.avecAppareil(botEtat.fiches().moi,
+                        android.os.Build.MANUFACTURER, android.os.Build.MODEL)) : null;
+        if (reproche) Log.i(TAG, "reproche sur la réponse précédente");
+        if (premisse != null) Log.i(TAG, "fausse prémisse relevée (fiche)");
+        if (chatbotEligible(user) && !reproche && premisse == null) {
             bot = ChatbotStore.of(app).get();
             if (bot != null) {
-                cb = bot.decide(user);
+                cb = bot.decide(cle);
                 benchDecision = cb;
                 Log.i(TAG, "chatbot " + cb + (cb.ideas.isEmpty() ? "" : " idées=" + cb.ideas.size()));
                 // Question factuelle (« qui est… », actu, prix…) : le web passe avant la banque.
@@ -234,10 +329,22 @@ public final class LocalServerChatBackend implements ChatBackend {
                 if (!reconnu && !"forte".equals(cb.zone)) {
                     com.pegasuscorp.orbe.ui.ThinkingSteps.post(pensee.free(cb.task, user));
                 }
+                // Consigne en cours : la banque ne doit pas la contourner (sujet interdit, anglais).
+                if (etat.violeSujet(cb.reply, now) || etat.has(ConversationState.Type.ANGLAIS, now)) {
+                    cb.reply = "";
+                    cb.ideas.clear();
+                }
+                for (java.util.Iterator<String> it = cb.ideas.iterator(); it.hasNext(); ) {
+                    if (etat.violeSujet(it.next(), now)) it.remove();
+                }
+                cb.facts = etat.filtreFaits(cb.facts, now);
                 if ("forte".equals(cb.zone) && !cb.reply.isEmpty()) {
                     lastWebQuery = null;
+                    String direct = etat.applique(cb.reply, now);
+                    if (!direct.equals(cb.reply)) bot.rememberSpoken(direct);
                     journalSource("banque", cb, null);
-                    return cb.reply;
+                    etat.finDeTour();
+                    return direct;
                 }
             }
         }
@@ -260,13 +367,14 @@ public final class LocalServerChatBackend implements ChatBackend {
         }
         String lastAssistant = lastAssistantText(history);
 
-        final boolean reformulate = cb != null && "moyenne".equals(cb.zone) && !cb.ideas.isEmpty();
+        final boolean reformulate = cb != null && "moyenne".equals(cb.zone) && !cb.ideas.isEmpty()
+                && ligneSuite == null;
         // Réponse libre derrière le chatbot (zone faible) : personnalité courte, sans le bloc
         // souvenirs ni la consigne « 4 à 6 phrases ». Le banc du 2026-11-25 montrait 60 %
         // d'inventions avec le grand prompt (« je me souviens de ton chien… », Fableris partout).
         // Question factuelle sortie de la banque : même prompt court (sans souvenirs) — le grand
         // prompt + souvenirs faisait 35 s sur CPU pour « qui est Charles Leclerc ? ».
-        final boolean shortVoice = cb != null || factualBypass;
+        final boolean shortVoice = cb != null || factualBypass || reproche || premisse != null;
         // Demande de travail (« propose-moi trois choses… ») : l'E2B la traite avec de la place.
         final boolean task = cb != null && !reformulate && cb.task;
 
@@ -299,11 +407,26 @@ public final class LocalServerChatBackend implements ChatBackend {
         // seuls les souvenirs font foi. Sans souvenir, réponse honnête SANS l'E2B, qui sinon
         // invente des décisions plausibles (Fableris, journal 2026-11-26).
         final boolean pastQ = ASKS_PAST.matcher(Normalizer.stripAccents(user.toLowerCase(java.util.Locale.FRENCH).replace('’', '\''))).find();
-        String memories = social || (reformulate && !pastQ)
-                || (shortVoice && !pastQ && !ASKS_MEMORY.matcher(user).find())
+        String memories = social || (reformulate && !pastQ) || etat.coupeSouvenirs(now)
+                || (shortVoice && !pastQ && !ASKS_MEMORY.matcher(user.replace('’', '\'')).find())
                 ? null : memoriesFor(user);
+        if (memories != null && etat.violeSujet(memories, now)) memories = null;
         if (memories != null) com.pegasuscorp.orbe.ui.ThinkingSteps.post(pensee.memoriesFound(memories));
-        if (pastQ && memories == null && web == null) {
+        // Rappel (fiches + carnet + résumé du jour) : zone faible, tâche, chemin complet.
+        // Rien en reformulation ni en zone forte (l'E2B recrachait les faits, 2026-11-25).
+        final boolean memoireQ = pastQ || ASKS_MEMORY.matcher(user.replace('’', '\'')).find();
+        com.pegasuscorp.orbe.chatbot.Rappel.Resultat rappel = null;
+        if (!reformulate && web == null && !social && !etat.coupeSouvenirs(now)) {
+            try {
+                com.pegasuscorp.orbe.chatbot.CarnetStore cs = com.pegasuscorp.orbe.chatbot.CarnetStore.of(app);
+                rappel = com.pegasuscorp.orbe.chatbot.Rappel.choisir(user, citees, cs.get(), cs.vecteurs(),
+                        cb != null ? cb.embedding : null, now, memoireQ, t -> etat.violeSujet(t, now));
+                if (rappel.lignes == 0) rappel = null;
+            } catch (Exception e) {
+                Log.w(TAG, "rappel : " + e.getMessage());
+            }
+        }
+        if (pastQ && memories == null && web == null && rappel == null) {
             Log.i(TAG, "passé commun sans souvenir : réponse honnête sans E2B");
             String honest = NO_TRACE_REPLIES[(int) (System.nanoTime() % NO_TRACE_REPLIES.length)];
             if (bot != null) bot.rememberSpoken(honest);
@@ -316,8 +439,11 @@ public final class LocalServerChatBackend implements ChatBackend {
         // Reformulation : prompt court et 3 échanges (le grand prompt faisait broder l'E2B :
         // faits ajoutés, 4-6 phrases). LiteRT repart d'une conversation neuve à chaque appel,
         // changer de système ne coûte rien.
+        // Longueur visée (moteur + message) : plus bavard sur le PC et quand il raconte.
+        final ChatbotVoice.Longueur longueur =
+                ChatbotVoice.longueur(server.isRemoteActive(), user, looksEmotionalTurn(user));
         msgs.put(new JSONObject().put("role", "system").put("content", shortVoice
-                ? ChatbotVoice.persona(UserProfileStore.getInstance(app).getUserName())
+                ? ChatbotVoice.persona(UserProfileStore.getInstance(app).getUserName(), longueur)
                 : systemPrompt()));
         List<Turn> recent = shortVoice ? lastTurns(history, 6)
                 : social ? lastTurns(history, 2) : recentTurns(history);
@@ -369,14 +495,20 @@ public final class LocalServerChatBackend implements ChatBackend {
         }
         // Pas d'heure ici ni dans le système : tout ce qui change d'un message à l'autre casse
         // le cache du serveur (≈600 jetons relus, ≈12–15 s). La date du jour suffit.
-        if (cb != null && !reformulate && web == null) {
-            u.append(ChatbotVoice.factsLine(cb.facts));     // zone faible : faits des fiches
+        if (rappel != null) {
+            u.append(rappel.bloc);                          // fiches + carnet, 3 lignes datées
+        } else if (cb != null && !reformulate && web == null && citees.isEmpty()) {
+            u.append(ChatbotVoice.factsLine(cb.facts));     // (sans entité citée : faits de la banque)
         }
         if (task) u.append(ChatbotVoice.taskPrompt());
+        if (reproche) u.append(Premisses.ligneReproche(precedentUser));
+        if (premisse != null) u.append(premisse);
+        if (ligneSuite != null) u.append(ligneSuite);
+        u.append(etat.lignePrompt(UserProfileStore.getInstance(app).getUserName(), now));
         user = fitUserMessage(user, estimatePromptChars(msgs, u, memories, web));
         if (reformulate) {
             u.append(ChatbotVoice.ideasPrompt(
-                    UserProfileStore.getInstance(app).getUserName(), user, cb));
+                    UserProfileStore.getInstance(app).getUserName(), user, cb, longueur.idees));
         } else {
             u.append(user);
         }
@@ -385,7 +517,7 @@ public final class LocalServerChatBackend implements ChatBackend {
         final boolean pc = server.isRemoteActive();
         final int maxThought = pc ? ThoughtSplit.MAX_THOUGHT_CHARS_PC : ThoughtSplit.MAX_THOUGHT_CHARS;
         u.append(pc ? ThoughtPrompt.forPc(new java.util.Random(), java.util.Calendar.getInstance(),
-                lastAssistant, memories) : THOUGHT_PROMPT);
+                lastAssistant, memories, userMessage) : THOUGHT_PROMPT);
         if (lastRole.equals("user")) {
             JSONObject prev = msgs.getJSONObject(msgs.length() - 1);
             prev.put("content", prev.getString("content") + "\n" + u);
@@ -399,9 +531,9 @@ public final class LocalServerChatBackend implements ChatBackend {
                         : web != null ? 0.4 : shortVoice ? ChatbotVoice.TEMP_LIBRE
                         : (emotional ? 0.78 : 0.7))
                 .put("top_p", 0.9)
-                .put("max_tokens", (reformulate ? ChatbotVoice.MAX_TOKENS_IDEES
+                .put("max_tokens", (reformulate ? longueur.tokensIdees
                         : task ? ChatbotVoice.MAX_TOKENS_TACHE
-                        : shortVoice && web == null ? ChatbotVoice.MAX_TOKENS_LIBRE
+                        : shortVoice && web == null ? longueur.tokens
                         : maxReplyTokens(user, web != null)) + (pc ? THOUGHT_TOKENS_PC : THOUGHT_TOKENS))
                 .put("id_slot", LocalLlmServer.CHAT_SLOT)
                 .put("cache_prompt", true)
@@ -440,7 +572,13 @@ public final class LocalServerChatBackend implements ChatBackend {
         Log.i(TAG, "réponse " + (System.currentTimeMillis() - t0) + " ms, web=" + (web != null)
                 + ", souvenirs=" + (memories != null)
                 + " · " + LocalLlmServer.describeTimings(server.lastTimings));
-        String out = trimUnfinished(PegasePrompt.sanitizeForDisplay(full).trim());
+        // Limite de jetons atteinte (le serveur le dit) : on coupe à la dernière phrase complète,
+        // même courte. Sinon la réponse est finie : point final si le modèle l'a oublié
+        // (banc 2026-11-29 : « …le meilleur plat du jour » sans point, 131 jetons sur 300).
+        final boolean coupee = "length".equals(server.lastFinishReason);
+        if (coupee) Log.i(TAG, "réponse coupée par la limite de jetons");
+        String out = coupee ? trimTruncated(PegasePrompt.sanitizeForDisplay(full).trim())
+                : trimUnfinished(PegasePrompt.sanitizeForDisplay(full).trim());
         benchRaw = out;
         // Gabarit recopié (« On avait décidé de [résumer brièvement l'étape précédente] ») :
         // les phrases à trous partent ; s'il ne reste rien, réponse honnête.
@@ -448,6 +586,34 @@ public final class LocalServerChatBackend implements ChatBackend {
         if (!filled.equals(out)) {
             Log.i(TAG, "gabarit à crochets retiré de la réponse");
             out = filled.isEmpty() ? NO_TRACE_REPLIES[0] : filled;
+        }
+        // « J'ai bien noté… » : la discussion n'écrit rien (seuls les outils le font, avant elle).
+        String sansFausseAction = ChatbotVoice.stripFakeActions(out);
+        if (!sansFausseAction.equals(out)) {
+            Log.i(TAG, "fausse action retirée (« j'ai noté… » sans outil)");
+            out = sansFausseAction;
+        }
+        // Reproche : l'excuse est écrite par le code, le modèle a répondu au message d'avant.
+        if (reproche) {
+            out = Premisses.avecExcuse(out, new java.util.Random());
+            Log.i(TAG, "reproche : excuse du code + réponse au message d'avant");
+        }
+        // Il parle À l'utilisateur : ni 3e personne (« Yannick semble ravi »), ni vouvoiement.
+        String adresse = com.pegasuscorp.orbe.chatbot.Adresse.tutoie(
+                com.pegasuscorp.orbe.chatbot.Adresse.sansTroisiemePersonne(out,
+                        UserProfileStore.getInstance(app).getUserName()));
+        if (!coupee) adresse = com.pegasuscorp.orbe.chatbot.Adresse.pointFinal(adresse);
+        if (!adresse.equals(out)) {
+            Log.i(TAG, "adresse corrigée (3e personne / vouvoiement / point final)");
+            out = adresse;
+        }
+        // Même formule d'ouverture que l'une des 3 dernières réponses (« Pas mal, ») : retirée.
+        List<String> previousReplies = new ArrayList<>();
+        for (Turn t : lastTurns(history, 6)) if (!t.fromUser && !t.system && t.text != null) previousReplies.add(t.text);
+        String sansTic = ChatbotVoice.stripRepeatedOpener(out, previousReplies);
+        if (!sansTic.equals(out)) {
+            Log.i(TAG, "formule d'ouverture répétée retirée");
+            out = sansTic;
         }
         if (cb != null) {
             out = ChatbotVoice.cleanEmojis(out);
@@ -470,12 +636,26 @@ public final class LocalServerChatBackend implements ChatBackend {
             }
             bot.rememberSpoken(out);
         }
+        // Consignes garanties par le code (sujet interdit, sans question, court, sans émoji).
+        String respecte = etat.applique(out, now);
+        if (!respecte.equals(out)) {
+            Log.i(TAG, "état : réponse ajustée aux consignes");
+            out = respecte;
+            if (bot != null) bot.rememberSpoken(out);
+        }
+        etat.finDeTour();
+        fil.noter(out, fiches);
         if (out.isEmpty()) throw new IllegalStateException("réponse vide");
         try {
             JSONObject src = new JSONObject()
                     .put("web", web != null)
                     .put("souvenirs", memories != null)
-                    .put("prompt", shortVoice ? "court" : "complet");
+                    .put("prompt", shortVoice ? "court" : "complet")
+                    .put("longueur", longueur.nom);
+            if (rappel != null) src.put("rappel", new JSONArray(rappel.ids)).put("rappel_lignes", rappel.lignes);
+            if (!cle.equals(userMessage == null ? "" : userMessage.trim())) src.put("renvoi", cle);
+            if (ligneSuite != null) src.put("suite", genreSuite.name().toLowerCase(java.util.Locale.ROOT));
+            if (cb != null && cb.evenement) src.put("evenement", true);
             if (cb == null && !factualBypass) src.put("chatbot", bot == null ? "non_consulte" : "aucun");
             if (!out.equals(benchRaw)) src.put("brut_llm", clip(benchRaw));
             journalSource(benchGuard ? "idee_brute" : reformulate ? "reformule" : task ? "tache"
@@ -496,6 +676,7 @@ public final class LocalServerChatBackend implements ChatBackend {
                 if (cb.task) d.put("demande_de_travail", true);
             }
             com.pegasuscorp.orbe.diag.TrainingJournal.noteSource(path, d);
+            lastSource = new JSONObject(d.toString()).put("path", path);
         } catch (Exception ignored) {
         }
     }
@@ -535,9 +716,17 @@ public final class LocalServerChatBackend implements ChatBackend {
     }
 
     /** Il parle de ses souvenirs : on garde le bloc souvenirs même derrière le chatbot. */
+    /**
+     * Le message demande ce qu'Orbe sait / a retenu → les souvenirs sont joints. Banc
+     * 2026-11-29 : « tu as quoi dans ta mémoire concernant Fableris ? » et « je t'avais parlé
+     * d'elle » passaient sans souvenirs (E2B : « je n'ai aucune info sur Fableris »).
+     */
     static final Pattern ASKS_MEMORY = Pattern.compile(
-            "\\b(souviens|rappelles?|t'avais dit|je t'ai dit|on avait|tu sais (que|si|ce que)|"
-                    + "qu'est-ce que tu sais)\\b", Pattern.CASE_INSENSITIVE);
+            "(?<!\\p{L})(souviens|rappelles?|t'avais (dit|parl[ée])|je t'ai (dit|parl[ée])|on avait|"
+                    + "tu sais (que|si|ce que|qui)|qu'est-ce que tu sais|que sais-tu|tu connais|"
+                    + "(ta|dans ta|en) m[ée]moire|tes souvenirs|tu as retenu|t'as retenu|"
+                    + "tu as (quoi|quelque chose) (sur|concernant|à propos)|t'as quoi sur)(?!\\p{L})",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     static final int WEB_NO = 0, WEB_YES = 1, WEB_ASK = 2;
     /** Requête de la dernière recherche réussie (relances « et pourquoi ? »). */
@@ -584,11 +773,31 @@ public final class LocalServerChatBackend implements ChatBackend {
         return t.substring(0, cut).trim();
     }
 
+    /**
+     * Réponse réellement coupée (finish_reason « length ») : dernière phrase complète, quelle
+     * que soit sa longueur ; sans aucune fin de phrase, points de suspension.
+     */
+    static String trimTruncated(String text) {
+        if (text == null) return "";
+        String t = text.trim();
+        if (t.isEmpty() || t.matches("(?s).*[.!?…»\")\\]]\\s*$")) return t;
+        for (int i = t.length() - 1; i > 0; i--) {
+            char c = t.charAt(i);
+            if ((c == '.' || c == '!' || c == '?' || c == '…')
+                    && (i + 1 == t.length() || Character.isWhitespace(t.charAt(i + 1)))) {
+                return t.substring(0, i + 1).trim();
+            }
+        }
+        return t.replaceAll("[\\s,;:]+$", "") + "…";
+    }
+
     /** Consigne de réflexion courte (une phrase) avant la réponse. */
+    // L'exemple ne contient AUCUNE réponse : l'E2B recopiait « Grosse journée ? Repose-toi bien. »
+    // mot pour mot (journal 2026-11-28 « on mange avec les copains », banc 2026-11-29).
     static final String THOUGHT_PROMPT = "\n\nFormat obligatoire : commence TOUJOURS par <pensée>une phrase "
             + "courte à la première personne : ce que tu as compris et comment tu vas répondre</pensée>, "
-            + "puis écris ta réponse. Exemple : <pensée>Il a l'air fatigué, je reste simple et chaleureux."
-            + "</pensée> Grosse journée ? Repose-toi bien.";
+            + "puis écris ta réponse à son message, avec tes propres mots. Exemple de pensée seulement : "
+            + "<pensée>Il me raconte un truc qui lui fait plaisir, je réagis et je rebondis dessus.</pensée>";
     /** Place pour la pensée (~25-35 jetons). */
     static final int THOUGHT_TOKENS = 48;
 
@@ -661,7 +870,8 @@ public final class LocalServerChatBackend implements ChatBackend {
         String now = new SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRENCH).format(new Date());
         StringBuilder sb = new StringBuilder();
         sb.append("Tu es ").append(p.getAssistantName()).append(", l'assistant personnel de ")
-                .append(p.getUserName()).append(", sur son téléphone. Tu le tutoies. ")
+                .append(p.getUserName()).append(", sur son téléphone. Tu le tutoies et tu lui parles directement ")
+                .append("(jamais « vous », jamais de lui à la 3e personne). ")
                 .append("Personnalité : ").append(p.getAssistantPersonality()).append('\n')
                 .append("Réponds en français, comme à l'oral. Fait simple : 2 ou 3 phrases courtes ; ")
                 .append("partage de vie, émotion ou doute : 4 à 6 phrases chaleureuses, empathie, ")
@@ -843,6 +1053,20 @@ public final class LocalServerChatBackend implements ChatBackend {
      * {@link #MAX_WINDOW} tours, puis saut aux {@link #KEEP_AFTER_JUMP} derniers. Une fenêtre
      * qui glisse d'un tour à chaque message changerait le début du prompt → tout relu.
      */
+    /** Dernier message de l'utilisateur avant {@code current} (null s'il n'y en a pas). */
+    static String previousUserText(List<Turn> history, String current) {
+        if (history == null) return null;
+        String cur = current == null ? "" : current.trim();
+        boolean skippedCurrent = false;
+        for (int i = history.size() - 1; i >= 0; i--) {
+            Turn t = history.get(i);
+            if (!t.fromUser || t.system || t.text == null) continue;
+            if (!skippedCurrent && t.text.trim().equals(cur)) { skippedCurrent = true; continue; }
+            return t.text;
+        }
+        return null;
+    }
+
     /** Les {@code n} derniers tours seulement (sans toucher à la fenêtre par paliers). */
     private static List<Turn> lastTurns(List<Turn> history, int n) {
         int start = Math.max(0, history.size() - n);

@@ -104,6 +104,10 @@ public final class ChatbotEngine {
         public List<String> steps = new ArrayList<>();
         public float score;
         public long ms;
+        /** Empreinte du message (mpnet), si la banque a été interrogée : réutilisée par Rappel. */
+        public float[] embedding;
+        /** Zone libre parce qu'il raconte un événement neuf sur une entité de la banque. */
+        public boolean evenement;
 
         Decision(String zone, String source) {
             this.zone = zone;
@@ -290,6 +294,7 @@ public final class ChatbotEngine {
         try {
             d = decideInner(nm);
             d.task = isTask(nm.key);
+            d.embedding = lastEmbedding;
         } catch (Exception e) {
             d = new Decision("faible", "aucune");
         }
@@ -315,7 +320,11 @@ public final class ChatbotEngine {
         if (text != null && !text.isEmpty()) lastReply = text;
     }
 
+    /** Dernière empreinte calculée par decideInner (posée sur la décision dans decide). */
+    private float[] lastEmbedding;
+
     private Decision decideInner(Normalizer.Result nm) throws Exception {
+        lastEmbedding = null;
         String key = nm.key;
         List<Fiches.Entite> entities = fiches.find(key);
         List<String> facts = new ArrayList<>();
@@ -346,6 +355,7 @@ public final class ChatbotEngine {
         q.add(nm.text);
         if (!bare.equals(nm.text)) q.add(bare);
         float[][] qv = embedder.embed(q);
+        lastEmbedding = qv.length > 0 ? qv[0] : null;
         Set<String> entIds = new HashSet<>();
         for (Fiches.Entite e : entities) entIds.add(e.id);
         // Meilleur score par entrée (sur toutes ses formulations).
@@ -381,6 +391,18 @@ public final class ChatbotEngine {
         if (bs >= T_MOYENNE) steps.add("Je reconnais : " + be.theme + " (" + be.geste + ")");
         if (first != null) steps.add("Je retrouve ma fiche « " + first.nom + " »");
         Map<String, String> sl = slots(first, null);
+        // Événement raconté sur un proche (« Rex a encore volé une chaussette », « Léa a ri
+        // pendant dix minutes ») : l'entrée de banque ne parle que de l'entité (« Rex ! Ton
+        // chien… il va bien ? ») → réponse libre, avec les faits (banc 2026-11-29, deux modèles).
+        if (evenementRaconte(key, words, be, entIds, entities)) {
+            Decision d = new Decision("faible", "aucune");
+            d.facts = facts;
+            steps.add("Je réfléchis…");
+            d.steps = steps;
+            d.score = bs;
+            d.evenement = true;
+            return d;
+        }
         if (bs >= T_FORTE && be.direct) {
             String reply = fill(pick(be.responses), sl);
             if (reply != null) {
@@ -418,6 +440,29 @@ public final class ChatbotEngine {
         d.steps = steps;
         d.score = bs;
         return d;
+    }
+
+    /** Mots porteurs du message absents de l'entrée et des noms des entités : ce qui s'est passé. */
+    static int nouveautes(Set<String> words, Set<String> vocab, List<Fiches.Entite> entities) {
+        Set<String> rest = new HashSet<>(words);
+        rest.removeAll(vocab);
+        for (Fiches.Entite e : entities) rest.removeAll(contentWords(Normalizer.normalize(e.nom).key));
+        return rest.size();
+    }
+
+    /** Récit au passé composé (« a encore volé », « a ri », « est ressortie ») ; pas un avis (« trouve que »). */
+    static final Pattern PASSE_COMPOSE = Pattern.compile(
+            "(?<![a-z])(a|ont|est|sont|j'ai|j ai|on a|m'a|l'a|s'est)\\s+((encore|deja|bien|tout|meme|enfin)\\s+)?"
+                    + "(\\p{L}+(e|es|ee|ees|i|is|ie|ies|u|us|ue|ues|it|is|ert|ort|aint|eint))(?![\\p{L}])");
+
+    static final int EVENEMENT_MIN_MOTS = 5;
+    static final int EVENEMENT_MIN_NOUVEAUX = 2;
+
+    private static boolean evenementRaconte(String key, Set<String> words, Entry be, Set<String> entIds,
+            List<Fiches.Entite> entities) {
+        return !be.entites.isEmpty() && !Collections.disjoint(entIds, be.entites)
+                && motCount(key) >= EVENEMENT_MIN_MOTS && PASSE_COMPOSE.matcher(key).find()
+                && nouveautes(words, be.vocab, entities) >= EVENEMENT_MIN_NOUVEAUX;
     }
 
     private Decision fromIntent(Intent it, Matcher m, List<Fiches.Entite> entities, List<String> facts,

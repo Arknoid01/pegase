@@ -76,6 +76,8 @@ public final class LocalLlmServer {
     private static final String KEY_REMOTE_URL = "remote_url";
     private static final String KEY_REMOTE_KEY = "remote_key";
     private volatile boolean remoteActive = false;
+    /** Banc (debug) : ignorer le PC et répondre avec le modèle du téléphone, sans réveil. */
+    public static volatile boolean benchForceLocal = false;
     private volatile String remoteBase = null;
     private volatile String remoteKey = null;
     /** Modèle annoncé par le serveur distant (/health « model »), pour l'étiquette. */
@@ -494,10 +496,21 @@ public final class LocalLlmServer {
      * Démarre si besoin et attend que le serveur réponde. Bloquant : hors thread UI.
      * @return true si prêt.
      */
+    /** Banc d'extraction (debug) : forcer le modèle du téléphone pour les tâches de fond. */
+    public static volatile boolean forceLocalFond = false;
+
     public synchronized boolean ensureStarted() {
+        return ensureStarted(true);
+    }
+
+    /**
+     * @param reveil false pour une tâche de fond (carnet, la nuit) : le PC sert s'il répond déjà,
+     *               mais on ne le réveille jamais pour elle.
+     */
+    public synchronized boolean ensureStarted(boolean reveil) {
         touch();
         wakeRequestedLast = false;
-        String rUrl = getRemoteUrl(app);
+        String rUrl = benchForceLocal || forceLocalFond ? null : getRemoteUrl(app);
         if (rUrl != null) {
             if (remoteHealthy(rUrl)) {
                 remoteBase = rUrl;
@@ -507,8 +520,10 @@ public final class LocalLlmServer {
                 return true;
             }
             Log.w(TAG, "serveur distant injoignable, repli sur le modèle local");
-            wakeRequestedLast = getWakeUrl(app) != null;
-            requestWake();
+            if (reveil) {
+                wakeRequestedLast = getWakeUrl(app) != null;
+                requestWake();
+            }
         }
         remoteActive = false;
         remoteBase = null;
@@ -687,6 +702,7 @@ public final class LocalLlmServer {
             java.util.function.Consumer<String> onText) throws Exception {
         touch();
         lastReasoning = "";
+        lastFinishReason = null;
         if (usesLitert() && !remoteActive) {
             try { return litertStream(body, readTimeoutMs, onText); } finally { touch(); }
         }
@@ -722,6 +738,8 @@ public final class LocalLlmServer {
                     if (ev.has("timings")) lastTimings = ev.optJSONObject("timings");
                     org.json.JSONArray ch = ev.optJSONArray("choices");
                     if (ch == null || ch.length() == 0) continue;
+                    String fin = ch.getJSONObject(0).optString("finish_reason", "");
+                    if (!fin.isEmpty() && !"null".equals(fin)) lastFinishReason = fin;
                     JSONObject delta = ch.getJSONObject(0).optJSONObject("delta");
                     String thought = delta != null && !delta.isNull("reasoning_content")
                             ? delta.optString("reasoning_content", "") : "";
@@ -752,6 +770,9 @@ public final class LocalLlmServer {
 
     /** Compteurs de la dernière réponse en flux (llama-server « timings »), ou null. */
     public volatile JSONObject lastTimings;
+
+    /** « stop » / « length » de la dernière réponse en flux HTTP (null avec LiteRT ou inconnu). */
+    public volatile String lastFinishReason;
 
     /** « relus 32 · cache 321 · lecture 37/s · écrits 28 à 9,2/s » pour le journal. */
     public static String describeTimings(JSONObject t) {

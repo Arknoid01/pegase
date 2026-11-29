@@ -1,0 +1,120 @@
+package com.pegasuscorp.orbe.chatbot;
+
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Orbe parle À l'utilisateur : tutoiement, deuxième personne. Garde-fous après génération,
+ * valables pour les deux modèles (banc multi-tours 2026-11-29) :
+ * <ul>
+ *   <li>Qwen : « Yannick semble ravi de te suivre » (il parle de lui à la 3e personne) ;</li>
+ *   <li>Qwen : « allez-y bon appétit et profitez-en bien pour vous détendre » (vouvoiement) ;</li>
+ *   <li>réponse qui finit sans ponctuation alors qu'elle n'est pas coupée.</li>
+ * </ul>
+ */
+public final class Adresse {
+
+    private Adresse() {}
+
+    /** Verbes qui suivent le prénom quand le modèle parle de lui à la 3e personne. */
+    private static final String VERBES_3E = "(?:a\\s+l'air|semble|sembl(?:ait|e)|para[iî]t|est|[ée]tait|a|avait|aura|doit|va|"
+            + "peut|veut|aime|adore|sait|fait|trouve|pense|croit|risque|m[ée]rite|n'est|n'a|ne\\s+\\S+|se\\s+\\S+|l'a|y\\s+\\S+)";
+
+    /** Phrase : jusqu'au prochain . ! ? … ou retour à la ligne (ponctuation comprise). */
+    private static final Pattern PHRASE = Pattern.compile("[^.!?…\\n]*(?:[.!?…]+\\s*|\\n|$)");
+
+    /**
+     * Retire les phrases où le modèle parle de {@code prenom} à la 3e personne (« Yannick
+     * semble ravi »). L'apostrophe (« Bonne nuit Yannick, dors bien ») n'est pas touchée.
+     * Si tout le texte y passerait, il est rendu tel quel.
+     */
+    public static String sansTroisiemePersonne(String out, String prenom) {
+        if (out == null || prenom == null || prenom.trim().length() < 2) return out;
+        Pattern p = Pattern.compile("(?<![\\p{L}'])" + Pattern.quote(prenom.trim()) + "\\s+" + VERBES_3E + "(?![\\p{L}])",
+                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        String norm = out.replace('’', '\'');
+        if (!p.matcher(norm).find()) return out;
+        StringBuilder kept = new StringBuilder();
+        Matcher m = PHRASE.matcher(norm);
+        int gardees = 0;
+        while (m.find()) {
+            String ph = m.group();
+            if (ph.trim().isEmpty()) {
+                if (m.end() >= norm.length()) break;
+                continue;
+            }
+            if (p.matcher(ph).find()) continue;
+            kept.append(ph.trim()).append(ph.contains("\n") ? "\n" : " ");
+            gardees++;
+            if (m.end() >= norm.length()) break;
+        }
+        String s = kept.toString().trim();
+        if (gardees == 0 || s.isEmpty()) return out;
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /** Vouvoiement → tutoiement : formules courantes seulement (sûres hors contexte). */
+    private static final String[][] TUTOIEMENT = {
+            {"prenez soin de vous", "prends soin de toi"},
+            {"bon app[ée]tit [àa] vous", "bon appétit"},
+            {"allez-y", "vas-y"},
+            {"dites-moi", "dis-moi"},
+            {"racontez-moi", "raconte-moi"},
+            {"profitez-en", "profites-en"},
+            {"profitez", "profite"},
+            {"amusez-vous", "amuse-toi"},
+            {"reposez-vous", "repose-toi"},
+            {"d[ée]tendez-vous", "détends-toi"},
+            {"r[ée]galez-vous", "régale-toi"},
+            {"faites-vous plaisir", "fais-toi plaisir"},
+            {"vous d[ée]tendre", "te détendre"},
+            {"vous reposer", "te reposer"},
+            {"vous amuser", "t'amuser"},
+            {"vous r[ée]galer", "te régaler"},
+    };
+    private static final Pattern[] TUTOIEMENT_P = new Pattern[TUTOIEMENT.length];
+    static {
+        for (int i = 0; i < TUTOIEMENT.length; i++) {
+            TUTOIEMENT_P[i] = Pattern.compile("(?<![\\p{L}-])" + TUTOIEMENT[i][0] + "(?![\\p{L}-])",
+                    Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        }
+    }
+
+    public static String tutoie(String out) {
+        if (out == null || out.isEmpty()) return out;
+        String s = out;
+        for (int i = 0; i < TUTOIEMENT_P.length; i++) {
+            Matcher m = TUTOIEMENT_P[i].matcher(s);
+            StringBuffer sb = new StringBuffer();
+            boolean any = false;
+            while (m.find()) {
+                any = true;
+                String rep = TUTOIEMENT[i][1];
+                if (Character.isUpperCase(m.group().charAt(0))) {
+                    rep = rep.substring(0, 1).toUpperCase(Locale.FRENCH) + rep.substring(1);
+                }
+                m.appendReplacement(sb, Matcher.quoteReplacement(rep));
+            }
+            if (any) {
+                m.appendTail(sb);
+                s = sb.toString();
+            }
+        }
+        return s;
+    }
+
+    /** Ajoute le point final à une réponse complète qui finit par une lettre ou un chiffre. */
+    public static String pointFinal(String out) {
+        if (out == null) return null;
+        String t = out.trim();
+        if (t.isEmpty()) return t;
+        char c = t.charAt(t.length() - 1);
+        return Character.isLetterOrDigit(c) ? t + "." : t;
+    }
+
+    /** Les trois garde-fous dans l'ordre (réponse NON coupée par la limite de jetons). */
+    public static String applique(String out, String prenom) {
+        return pointFinal(tutoie(sansTroisiemePersonne(out, prenom)));
+    }
+}
