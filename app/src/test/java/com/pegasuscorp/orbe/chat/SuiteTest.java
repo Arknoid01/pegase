@@ -78,4 +78,11 @@ public class SuiteTest {
         String l2 = Suite.ligne("Tu en penses quoi de ça ?", "Ce week-end je dois avancer le site vitrine du studio");
         org.junit.Assert.assertFalse(l2, l2.contains("propositions concrètes"));
     }
+
+    @Test
+    public void demandeDAideCourteSurLeSujetPrecedent() {
+        String prec = "J'ai mis 4gb de ram en plus j'espère cela marche";
+        assertEquals(Suite.Genre.RENVOI, Suite.genre("Si tu as des astuces je prends 😅", prec));
+        org.junit.Assert.assertTrue(Suite.ligne("Si tu as des astuces je prends 😅", prec).contains("propositions concrètes"));
+    }
 }

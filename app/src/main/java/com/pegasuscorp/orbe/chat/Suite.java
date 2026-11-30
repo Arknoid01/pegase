@@ -98,6 +98,9 @@ public final class Suite {
         if (fold(precedent).trim().split("\\s+").length < MIN_MOTS_PRECEDENT) return Genre.AUCUNE;
         String sansFige = FIGE.matcher(f).replaceAll(" ");
         if (RENVOI.matcher(sansFige).find()) return Genre.RENVOI;
+        // Demande d'aide courte sans sujet à elle (« si tu as des astuces je prends ») : sur ce qui
+        // précède (banc réel 2026-11-30 : banque « petit projet » → « on en reparle dans trois semaines »).
+        if (DEMANDE.matcher(sansFige).find() && f.split("\\s+").length <= 8) return Genre.RENVOI;
         if (ENCHAINE.matcher(f).find()) return Genre.ENCHAINE;
         return Genre.AUCUNE;
     }

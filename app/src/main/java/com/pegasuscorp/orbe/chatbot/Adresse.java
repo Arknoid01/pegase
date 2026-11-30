@@ -1,5 +1,6 @@
 package com.pegasuscorp.orbe.chatbot;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -116,5 +117,61 @@ public final class Adresse {
     /** Les trois garde-fous dans l'ordre (réponse NON coupée par la limite de jetons). */
     public static String applique(String out, String prenom) {
         return pointFinal(tutoie(sansTroisiemePersonne(out, prenom)));
+    }
+
+    // ------------------------------------------------------------------ genre des entités
+
+    /** « [Rex : un mâle (dis « il »).] » pour les entités citées dont la fiche donne le genre. */
+    public static String ligneGenre(List<Fiches.Entite> citees) {
+        if (citees == null || citees.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (Fiches.Entite e : citees) {
+            if (!"personne".equals(e.type) && !"animal".equals(e.type)) continue;
+            boolean animal = "animal".equals(e.type);
+            if ("m".equals(e.genre)) sb.append(e.nom).append(animal ? " : un mâle" : " : un homme").append(" (dis « il »). ");
+            else if ("f".equals(e.genre)) sb.append(e.nom).append(animal ? " : une femelle" : " : une femme").append(" (dis « elle »). ");
+        }
+        return sb.length() == 0 ? "" : "[" + sb.toString().trim() + "]\n";
+    }
+
+    private static final Pattern FEMININ = Pattern.compile(
+            "(^|[^\\p{L}])(elle|une vraie|une petite|une sacr[ée]e|est une|la petite|contente|heureuse|folle|"
+                    + "coquine|gourmande|mignonne|fatigu[ée]e|rentr[ée]e)([^\\p{L}]|$)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern MASCULIN = Pattern.compile(
+            "(^|[^\\p{L}])(un vrai|un petit|un sacr[ée]|est un|le petit|content|heureux|fou|coquin|gourmand|mignon)([^\\p{L}]|$)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /**
+     * Phrases qui accordent une entité citée au mauvais genre (« Rex est une vraie petite folle »
+     * alors que Rex est un mâle, banc 2026-11-30) : retirées s'il reste autre chose.
+     * Seules les phrases qui nomment l'entité sont regardées (« sage » seul ne dit rien du genre).
+     */
+    public static String sansMauvaisGenre(String out, List<Fiches.Entite> citees) {
+        if (out == null || citees == null || citees.isEmpty()) return out;
+        StringBuilder sb = new StringBuilder();
+        boolean retire = false;
+        Matcher m = PHRASE.matcher(out);
+        while (m.find()) {
+            String ph = m.group();
+            if (ph.isEmpty()) continue;
+            boolean faux = false;
+            for (Fiches.Entite e : citees) {
+                if (!"personne".equals(e.type) && !"animal".equals(e.type)) continue;
+                if (!Pattern.compile("(?<!\\p{L})" + Pattern.quote(e.nom) + "(?!\\p{L})", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
+                        .matcher(ph).find()) continue;
+                // Autre personne de genre opposé nommée dans la même phrase : on ne juge pas.
+                boolean autre = false;
+                for (Fiches.Entite o : citees) if (o != e && !o.genre.equals(e.genre) && ph.contains(o.nom)) autre = true;
+                if (autre) continue;
+                if ("m".equals(e.genre) && FEMININ.matcher(ph).find()) faux = true;
+                if ("f".equals(e.genre) && MASCULIN.matcher(ph).find()) faux = true;
+            }
+            if (faux) { retire = true; continue; }
+            sb.append(ph);
+        }
+        String r = sb.toString().trim();
+        if (!retire || r.isEmpty()) return out;
+        return Character.toUpperCase(r.charAt(0)) + r.substring(1);
     }
 }

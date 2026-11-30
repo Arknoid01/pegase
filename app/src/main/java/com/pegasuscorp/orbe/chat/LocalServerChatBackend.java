@@ -538,6 +538,7 @@ public final class LocalServerChatBackend implements ChatBackend {
             u.append(ChatbotVoice.factsLine(cb.facts));     // (sans entité citée : faits de la banque)
         }
         if (task) u.append(ChatbotVoice.taskPrompt());
+        u.append(com.pegasuscorp.orbe.chatbot.Adresse.ligneGenre(citees));   // « Rex : un mâle (dis « il ») »
         if (reproche) u.append(Premisses.ligneReproche(precedentUser));
         if (premisse != null) u.append(premisse);
         if (ligneSuite != null) u.append(ligneSuite);
@@ -607,6 +608,41 @@ public final class LocalServerChatBackend implements ChatBackend {
         if (!qwenThought.isEmpty()) Log.i(TAG, "réflexion de Qwen : " + qwenThought.length() + " car.");
         if (!finalSplit.thought.isEmpty()) Log.i(TAG, "pensée de Gemma : " + finalSplit.thought.length() + " car.");
         full = finalSplit.answer;
+        // Réponse d'avant recopiée : une 2e tentative avec « tu as déjà dit… » (≈ +10 s, rare).
+        {
+            List<String> avant = new ArrayList<>();
+            for (Turn t : lastTurns(history, 6)) if (!t.fromUser && !t.system && t.text != null) avant.add(t.text);
+            String deja = ChatbotVoice.repete(full, avant);
+            final boolean faux = ChatbotVoice.toutFaux(PegasePrompt.sanitizeForDisplay(full));
+            if (deja != null && !reformulate || faux) {
+                Log.i(TAG, faux ? "réponse sans contenu (promesse / consigne récitée) : 2e tentative"
+                        : "réponse recopiée de la précédente : 2e tentative");
+                JSONArray ms = body.getJSONArray("messages");
+                JSONObject last = ms.getJSONObject(ms.length() - 1);
+                last.put("content", (faux ? ChatbotVoice.LIGNE_SANS_FAUX : ChatbotVoice.ligneNePasRepeter(deja))
+                        + last.getString("content"));
+                body.put("temperature", Math.max(0.9, body.optDouble("temperature", 0.7)));
+                try {
+                    String full2 = server.chatStream(body, REPLY_TIMEOUT_MS, acc -> {
+                        ThoughtSplit sp = ThoughtSplit.of(acc, false, maxThought);
+                        if (callback instanceof StreamOnReply && !sp.answer.isEmpty()) {
+                            String shown = PegasePrompt.sanitizeForDisplay(sp.answer);
+                            main.post(() -> ((StreamOnReply) callback).onPartial(shown));
+                        }
+                    });
+                    String a2 = ThoughtSplit.of(full2, true, maxThought).answer;
+                    if (!a2.trim().isEmpty() && ChatbotVoice.repete(a2, avant) == null
+                            && !ChatbotVoice.toutFaux(PegasePrompt.sanitizeForDisplay(a2))) full = a2;
+                } catch (Exception e) {
+                    Log.w(TAG, "2e tentative : " + e.getMessage());
+                }
+            }
+            String sansRedite = ChatbotVoice.sansPhrasesRepetees(full, avant);
+            if (!sansRedite.equals(full)) {
+                Log.i(TAG, "phrase déjà dite retirée");
+                full = sansRedite;
+            }
+        }
         Log.i(TAG, "réponse " + (System.currentTimeMillis() - t0) + " ms, web=" + (web != null)
                 + ", souvenirs=" + (memories != null)
                 + " · " + LocalLlmServer.describeTimings(server.lastTimings));
@@ -657,6 +693,16 @@ public final class LocalServerChatBackend implements ChatBackend {
         if (!adresse.equals(out)) {
             Log.i(TAG, "adresse corrigée (3e personne / vouvoiement / point final)");
             out = adresse;
+        }
+        String sansJournee = Journee.sansJourneeInventee(out, user, userTurnsBefore(history, user));
+        if (!sansJournee.equals(out)) {
+            Log.i(TAG, "phrase inventée sur sa journée retirée");
+            out = sansJournee;
+        }
+        String genre = com.pegasuscorp.orbe.chatbot.Adresse.sansMauvaisGenre(out, citees);
+        if (!genre.equals(out)) {
+            Log.i(TAG, "phrase au mauvais genre retirée (fiche)");
+            out = genre;
         }
         // Même formule d'ouverture que l'une des 3 dernières réponses (« Pas mal, ») : retirée.
         List<String> previousReplies = new ArrayList<>();

@@ -2,6 +2,7 @@ package com.pegasuscorp.orbe.chatbot;
 
 import com.pegasuscorp.orbe.search.TexteFr;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -91,8 +92,31 @@ public final class ChatbotVoice {
                     + "|c'est\\s+(bien\\s+)?(not[ée]|enregistr[ée]|retenu)|bien\\s+not[ée]|not[ée]\\s*!"
                     + "|je\\s+(le\\s+|la\\s+|les\\s+|l')?(note|retiens|enregistre|m[ée]morise|garde\\s+(ça|ca)\\s+en\\s+t[êe]te)\\b"
                     + "|je\\s+(le\\s+|la\\s+|les\\s+|l')?garde\\s+(bien\\s+)?([\\w'’-]+\\s+){0,3}en\\s+(t[êe]te|m[ée]moire)"
-                    + "|je\\s+(m'en|vais\\s+m'en)\\s+souvenir|je\\s+m'en\\s+souviendrai|je\\s+vais\\s+(le\\s+|la\\s+)?(noter|retenir|enregistrer))",
+                    + "|je\\s+(m'en|vais\\s+m'en)\\s+souvenir|je\\s+m'en\\s+souviendrai|je\\s+vais\\s+(le\\s+|la\\s+)?(noter|retenir|enregistrer)"
+                    // promesses de rappel / de suivi : la discussion ne programme rien (banc réel 2026-11-30)
+                    + "|je\\s+te\\s+(le\\s+|la\\s+)?rappellerai|je\\s+te\\s+rappelle\\s+(ça|ca|cela)\\b|je\\s+vais\\s+te\\s+(le\\s+|la\\s+)?rappeler"
+                    + "|je\\s+te\\s+ferai\\s+signe|je\\s+te\\s+pr[ée]viendrai|je\\s+reviens\\s+vers\\s+toi"
+                    // consignes internes récitées (« je vais m'assurer de suivre cette mise en forme »)
+                    + "|mise\\s+en\\s+forme|suivre\\s+(cette|ta|la|tes|les)\\s+(consigne|instruction)s?|tenir\\s+le\\s+format)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /** Toute la réponse n'est que fausse action, promesse ou consigne récitée (une 2e tentative s'impose). */
+    public static boolean toutFaux(String out) {
+        if (out == null || out.trim().isEmpty()) return false;
+        Matcher m = PHRASE.matcher(out);
+        boolean une = false;
+        while (m.find()) {
+            String ph = m.group().trim();
+            if (ph.isEmpty()) continue;
+            if (APPUI.matcher(ph).matches() || ph.matches("(?iu)^(ça te va( comme plan)?|d'accord)\\s*\\?$")) continue;
+            if (!FAUSSE_ACTION.matcher(ph.replace('’', '\'')).find()) return false;
+            une = true;
+        }
+        return une;
+    }
+
+    public static final String LIGNE_SANS_FAUX = "[Réponds directement à son message, avec du contenu : ne parle pas "
+            + "de tes consignes, ne promets ni de noter ni de rappeler quoi que ce soit.]\n";
 
     /** Phrase : jusqu'au prochain . ! ? … ou retour à la ligne (ponctuation comprise). */
     private static final Pattern PHRASE = Pattern.compile("[^.!?…\\n]*(?:[.!?…]+|\\n|$)");
@@ -169,6 +193,58 @@ public final class ChatbotVoice {
      * d'Orbe → on la retire. Journal 2026-11-28 : « Pas mal, je gère… » puis « Pas mal, j'ai
      * bien noté… » (le modèle recopie le début de son tour précédent). Valable pour tout modèle.
      */
+    /** Mots porteurs d'un texte (racine 5, ≥ 4 lettres, sans mots vides). */
+    static Set<String> motsPorteurs(String t) {
+        return ChatbotEngine.contentWords(Normalizer.normalize(t == null ? "" : t).key);
+    }
+
+    static float jaccard(Set<String> a, Set<String> b) {
+        if (a.isEmpty() || b.isEmpty()) return 0f;
+        Set<String> inter = new HashSet<>(a);
+        inter.retainAll(b);
+        Set<String> uni = new HashSet<>(a);
+        uni.addAll(b);
+        return inter.size() / (float) uni.size();
+    }
+
+    /**
+     * Réponse d'avant recopiée (≥ 60 % des mots porteurs, ≥ 6 mots) : l'E2B redonnait mot pour
+     * mot sa réponse sur les trous noirs (banc réel 2026-11-30). @return la réponse recopiée, ou null.
+     */
+    public static String repete(String out, List<String> previousReplies) {
+        Set<String> o = motsPorteurs(out);
+        if (o.size() < 6 || previousReplies == null) return null;
+        for (String p : previousReplies) if (jaccard(o, motsPorteurs(p)) >= 0.6f) return p;
+        return null;
+    }
+
+    /** Phrases déjà dites dans une des réponses d'avant (≥ 70 % des mots, ≥ 4 mots) : retirées s'il en reste. */
+    public static String sansPhrasesRepetees(String out, List<String> previousReplies) {
+        if (out == null || previousReplies == null || previousReplies.isEmpty()) return out;
+        List<Set<String>> vues = new ArrayList<>();
+        for (String p : previousReplies) for (String ph : p.split("(?<=[.!?…])\\s+")) vues.add(motsPorteurs(ph));
+        StringBuilder sb = new StringBuilder();
+        boolean retire = false;
+        for (String ph : out.trim().split("(?<=[.!?…])\\s+")) {
+            Set<String> w = motsPorteurs(ph);
+            boolean dite = false;
+            if (w.size() >= 4) for (Set<String> v : vues) if (jaccard(w, v) >= 0.7f) dite = true;
+            if (dite) { retire = true; continue; }
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(ph);
+        }
+        if (!retire || sb.length() == 0) return out;
+        String r = sb.toString().trim();
+        return Character.toUpperCase(r.charAt(0)) + r.substring(1);
+    }
+
+    /** Consigne de la 2e tentative quand la réponse recopie la précédente. */
+    public static String ligneNePasRepeter(String dejaDit) {
+        String d = dejaDit.length() > 160 ? dejaDit.substring(0, 160) + "…" : dejaDit;
+        return "[Tu as déjà répondu : « " + d + " ». Ne le redis pas : réponds à son NOUVEAU message, "
+                + "avec des idées neuves, en une ou deux phrases.]\n";
+    }
+
     public static String stripRepeatedOpener(String out, List<String> previousReplies) {
         String key = openerKey(out);
         if (key == null || previousReplies == null) return out;
