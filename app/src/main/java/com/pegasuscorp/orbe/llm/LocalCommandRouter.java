@@ -51,7 +51,9 @@ public final class LocalCommandRouter {
             {"memory", "retiens|souviens-toi|n'oublie pas|memorise|rappelle-toi"},
             {"notepad", "\\bnote\\b|\\bnoter\\b|\\bliste\\b|courses|\\btache|rappelle[- ]?moi"},
             {"sms", "\\bmessage\\b|\\bsms\\b|texto|ecris a"},
-            {"call", "\\bappelle\\b|telephone a|\\bappeler\\b"},
+            // Pas « elle s'appelle Prune », « je m'appelle », « on va l'appeler Rex » (journal 2026-11-30 :
+            // « le chat qu'on vient d'adopter, Prune elle s'appelle » → « Qui veux-tu appeler ? »).
+            {"call", "(?<![smtl]')\\bappelle\\b|telephone a|(?<![smtl]')\\bappeler\\b"},
             {"brief", "brief du matin|brief du jour|mon brief|resume ma journee|resumé ma journée|"
                     + "quoi de neuf ce matin|mon matin"},
             {"f1", "\\bf1\\b|formule 1|formula 1|grand prix|\\bgp d|\\bgp de|debrief f1|week-end f1"},
@@ -180,7 +182,8 @@ public final class LocalCommandRouter {
                 return decision("messageries", a);
             }
             // Messages / appels : jamais par l'analyseur (destinataire et texte à vérifier)
-            if (fk.matches(".*\\b(message|sms|texto|ecris a|appelle|telephone)\\b.*")) return null;
+            if (fk.matches(".*\\b(message|sms|texto|ecris a|telephone)\\b.*")
+                    || fk.matches(".*(?<![smtl]')\\bappelle\\b.*")) return null;
             if (!fk.endsWith("?")) {
                 m = Q_LIST_ADD.matcher(fk);
                 if (m.matches()) return decision("notepad", new JSONObject()

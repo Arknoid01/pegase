@@ -48,4 +48,13 @@ public class LocalCommandRouterRouteTest {
         assertTrue("\"" + fk + "\"", unread.matcher(fk).find());
     }
 
+
+    /** Journal 2026-11-30 : « Prune elle s'appelle » → « Qui veux-tu appeler ? ». */
+    @Test public void sappelle_nest_pas_un_appel() {
+        assertFalse(LocalCommandRouter.route("on est allés voir le chat qu'on vient d'adopter, Prune elle s'appelle").contains("call"));
+        assertFalse(LocalCommandRouter.route("je m'appelle Max").contains("call"));
+        assertFalse(LocalCommandRouter.route("on va l'appeler Rex je crois").contains("call"));
+        assertTrue(LocalCommandRouter.route("appelle Marc").contains("call"));
+        assertTrue(LocalCommandRouter.route("tu peux appeler maman ?").contains("call"));
+    }
 }
