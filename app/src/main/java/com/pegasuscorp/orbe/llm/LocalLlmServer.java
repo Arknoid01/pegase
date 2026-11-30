@@ -684,14 +684,84 @@ public final class LocalLlmServer {
         }
         if (remoteActive) disableThinking(body);
         try {
-            return HttpJson.postJson(baseUrl() + "/v1/chat/completions", authHeaders(), body,
+            JSONObject r = HttpJson.postJson(baseUrl() + "/v1/chat/completions", authHeaders(), body,
                     3_000, readTimeoutMs);
+            if (remoteActive && reponseVide(r) && basculerApresEchec("réponse vide")) return litertChat(body);
+            return r;
         } catch (Exception e) {
+            if (remoteActive && (basculerSurLocal(e)
+                    || (estEchecServeur(e) && basculerApresEchec(e.getMessage())))) return litertChat(body);
             if (remoteActive) { remoteActive = false; ready = false; }   // distant tombé : repli au prochain appel
             throw e;
         } finally {
             touch();
         }
+    }
+
+    /**
+     * Le PC a répondu sans rien produire (HTTP 5xx, flux vide ou événement « error ») : vu le
+     * 2026-11-30, mémoire GPU saturée → Ollama renvoie 200 sans texte. Repli sur le téléphone pour
+     * ce message, sans réveil (le PC est debout) ; le PC est revérifié au message suivant.
+     */
+    private boolean basculerApresEchec(String raison) {
+        if (!usesLitert()) return false;
+        Log.w(TAG, "PC sans réponse (" + raison + ") : repli local pour ce message");
+        remoteActive = false;
+        remoteBase = null;
+        remoteKey = null;
+        ready = false;
+        return litertReady();
+    }
+
+    static boolean estEchecServeur(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (String.valueOf(t.getMessage()).matches("(?s)(llama-server )?HTTP 5\\d\\d.*")) return true;
+        }
+        return false;
+    }
+
+    /** Réponse non-flux sans texte ni appel d'outil (ou avec un champ « error »). */
+    static boolean reponseVide(JSONObject r) {
+        if (r == null || r.has("error")) return true;
+        org.json.JSONArray ch = r.optJSONArray("choices");
+        JSONObject msg = ch == null || ch.length() == 0 || ch.optJSONObject(0) == null
+                ? null : ch.optJSONObject(0).optJSONObject("message");
+        if (msg == null) return true;
+        if (!msg.isNull("content") && !msg.optString("content", "").trim().isEmpty()) return false;
+        org.json.JSONArray tc = msg.optJSONArray("tool_calls");
+        return tc == null || tc.length() == 0;
+    }
+
+    /**
+     * Le PC ne répond pas (connexion refusée / délai de connexion) alors que rien n'a été reçu :
+     * on passe sur le modèle du téléphone POUR CE MESSAGE (avant : erreur, réponse vide, repli
+     * seulement au message suivant — banc 2026-11-30, « failed to connect … after 3000ms »).
+     * Réveil du PC demandé au passage (au plus 1×/min).
+     */
+    private boolean basculerSurLocal(Exception e) {
+        if (!estPanneConnexion(e) || !usesLitert()) return false;
+        Log.w(TAG, "PC injoignable en cours de message (" + e.getClass().getSimpleName() + ") : repli local immédiat");
+        remoteActive = false;
+        remoteBase = null;
+        remoteKey = null;
+        ready = false;
+        try {
+            requestWake();
+        } catch (Exception ignored) {
+        }
+        return litertReady();
+    }
+
+    static boolean estPanneConnexion(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof java.net.ConnectException || t instanceof java.net.NoRouteToHostException
+                    || t instanceof java.net.UnknownHostException) return true;
+            if (t instanceof java.net.SocketTimeoutException) {
+                String m = String.valueOf(t.getMessage());
+                if (m.contains("connect")) return true;   // délai de CONNEXION, pas de lecture
+            }
+        }
+        return false;
     }
 
     /**
@@ -707,6 +777,7 @@ public final class LocalLlmServer {
             try { return litertStream(body, readTimeoutMs, onText); } finally { touch(); }
         }
         java.net.HttpURLConnection c = null;
+        final boolean[] recu = {false};
         try {
             body.put("stream", true);
             if (remoteActive) disableThinking(body);
@@ -727,6 +798,7 @@ public final class LocalLlmServer {
             if (code / 100 != 2) throw new java.io.IOException("llama-server HTTP " + code);
             StringBuilder acc = new StringBuilder();
             StringBuilder think = new StringBuilder();
+            String erreurFlux = null;
             try (BufferedReader r = new BufferedReader(new InputStreamReader(
                     c.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
@@ -735,15 +807,18 @@ public final class LocalLlmServer {
                     String data = line.substring(5).trim();
                     if (data.equals("[DONE]")) break;
                     JSONObject ev = new JSONObject(data);
+                    if (ev.has("error")) erreurFlux = String.valueOf(ev.opt("error"));
                     if (ev.has("timings")) lastTimings = ev.optJSONObject("timings");
                     org.json.JSONArray ch = ev.optJSONArray("choices");
                     if (ch == null || ch.length() == 0) continue;
                     String fin = ch.getJSONObject(0).optString("finish_reason", "");
                     if (!fin.isEmpty() && !"null".equals(fin)) lastFinishReason = fin;
                     JSONObject delta = ch.getJSONObject(0).optJSONObject("delta");
+                    if (delta != null && delta.has("tool_calls")) recu[0] = true;
                     String thought = delta != null && !delta.isNull("reasoning_content")
                             ? delta.optString("reasoning_content", "") : "";
                     if (!thought.isEmpty()) {
+                        recu[0] = true;
                         think.append(thought);
                         lastReasoning = think.toString();
                         touch();
@@ -753,13 +828,27 @@ public final class LocalLlmServer {
                     }
                     String piece = delta != null && !delta.isNull("content") ? delta.optString("content", "") : "";
                     if (piece.isEmpty() || "null".equals(piece)) continue;
+                    recu[0] = true;
                     acc.append(piece);
                     touch();
                     if (onText != null) onText.accept(acc.toString());
                 }
             }
+            if (remoteActive && !recu[0]
+                    && basculerApresEchec(erreurFlux != null ? erreurFlux : "flux vide")) {
+                c.disconnect();
+                c = null;
+                lastFinishReason = null;
+                return litertStream(body, readTimeoutMs, onText);
+            }
             return acc.toString();
         } catch (Exception e) {
+            if (remoteActive && !recu[0] && (basculerSurLocal(e)
+                    || (estEchecServeur(e) && basculerApresEchec(e.getMessage())))) {
+                if (c != null) c.disconnect();
+                c = null;
+                return litertStream(body, readTimeoutMs, onText);
+            }
             if (remoteActive) { remoteActive = false; ready = false; }   // distant tombé : repli au prochain appel
             throw e;
         } finally {
