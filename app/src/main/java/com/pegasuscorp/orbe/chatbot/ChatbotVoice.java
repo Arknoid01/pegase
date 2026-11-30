@@ -60,23 +60,35 @@ public final class ChatbotVoice {
         return s;
     }
 
+    /** « tu en penses quoi », « à ton avis », « des idées »… : il attend qu'on rebondisse. */
+    static final Pattern INVITE_QUESTION = Pattern.compile(
+            "t'?en\\s+penses|qu'?en\\s+penses|[àa]\\s+ton\\s+avis|tu\\s+(me\\s+)?conseill|tu\\s+crois"
+                    + "|des\\s+id[ée]es|une\\s+id[ée]e|quoi\\s+faire|je\\s+sais\\s+pas\\s+quoi|je\\s+m'ennuie"
+                    + "|on\\s+parle\\s+de|raconte",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
     /**
-     * Questions finales rationnées : au plus une réponse sur trois finit par une question
-     * (banc 2026-11-29 : Qwen 10 réponses sur 14 finissaient par « … ? »). Si l'une des deux
-     * réponses précédentes finissait déjà par une question, la question finale part — sauf si
-     * la réponse n'est QUE cette question ou qu'il resterait moins de 3 mots.
+     * Questions finales rationnées (bancs 2026-11-29/30 : Qwen finit 2 réponses sur 5 par
+     * « … ? » même avec l'ancienne règle « une sur trois »). La question finale ne reste que si
+     * le message l'appelle (court comme « coucou », « bof », ou demande d'avis / d'idées) ET
+     * qu'aucune des 3 réponses précédentes n'en finissait par une. Jamais retirée si la réponse
+     * n'est QUE cette question ou qu'il resterait moins de 3 mots.
      *
      * @param previousReplies réponses d'Orbe précédentes, dans l'ordre (la plus récente en dernier)
      */
-    public static String rationQuestions(String out, List<String> previousReplies) {
-        if (out == null || !out.trim().endsWith("?") || previousReplies == null) return out;
-        int n = previousReplies.size();
+    public static String rationQuestions(String out, List<String> previousReplies, String user) {
+        if (out == null || !out.trim().endsWith("?")) return out;
         boolean recente = false;
-        for (int i = Math.max(0, n - 2); i < n; i++) {
-            String p = previousReplies.get(i);
-            if (p != null && p.trim().endsWith("?")) recente = true;
+        if (previousReplies != null) {
+            int n = previousReplies.size();
+            for (int i = Math.max(0, n - 3); i < n; i++) {
+                String p = previousReplies.get(i);
+                if (p != null && p.trim().endsWith("?")) recente = true;
+            }
         }
-        if (!recente) return out;
+        String u = user == null ? "" : user.trim();
+        boolean invite = u.split("\\s+").length <= 4 || INVITE_QUESTION.matcher(u).find();
+        if (invite && !recente) return out;
         String s = stripTrailingQuestions(out);
         if (s.equals(out.trim()) || s.split("\\s+").length < 3) return out;
         return s;

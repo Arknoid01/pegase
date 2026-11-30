@@ -20,7 +20,8 @@ public final class Adresse {
 
     /** Verbes qui suivent le prénom quand le modèle parle de lui à la 3e personne. */
     private static final String VERBES_3E = "(?:a\\s+l'air|semble|sembl(?:ait|e)|para[iî]t|est|[ée]tait|a|avait|aura|doit|va|"
-            + "peut|veut|aime|adore|sait|fait|trouve|pense|croit|risque|m[ée]rite|n'est|n'a|ne\\s+\\S+|se\\s+\\S+|l'a|y\\s+\\S+)";
+            + "peut|veut|aime|adore|sait|fait|trouve|pense|croit|risque|m[ée]rite|n'est|n'a|ne\\s+\\S+|se\\s+\\S+|l'a|y\\s+\\S+|"
+            + "essa[iy]e|cherche|travaille|vient|prend|dit|voit|regarde|pr[ée]pare|\\p{L}+(?:-t)?-(?:il|elle))";
 
     /** Phrase : jusqu'au prochain . ! ? … ou retour à la ligne (ponctuation comprise). */
     private static final Pattern PHRASE = Pattern.compile("[^.!?…\\n]*(?:[.!?…]+\\s*|\\n|$)");
@@ -105,10 +106,17 @@ public final class Adresse {
         return s;
     }
 
-    /** Ajoute le point final à une réponse complète qui finit par une lettre ou un chiffre. */
+    /** Début de phrase collé au mot d'avant (« …d'appli Tu bloques… », émoji perdu entre les deux). */
+    private static final Pattern PHRASE_COLLEE = Pattern.compile(
+            "(\\p{Ll})\\s+(Tu|On|Je|Et|Mais|Il|Elle|Ça|C'est)(?=\\s)", Pattern.UNICODE_CASE);
+
+    /**
+     * Ajoute le point final à une réponse complète qui finit par une lettre ou un chiffre, et
+     * le point manquant devant un début de phrase collé au mot d'avant.
+     */
     public static String pointFinal(String out) {
         if (out == null) return null;
-        String t = out.trim();
+        String t = PHRASE_COLLEE.matcher(out.trim()).replaceAll("$1. $2");
         if (t.isEmpty()) return t;
         char c = t.charAt(t.length() - 1);
         return Character.isLetterOrDigit(c) ? t + "." : t;

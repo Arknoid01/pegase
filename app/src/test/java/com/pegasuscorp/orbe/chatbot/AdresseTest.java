@@ -52,4 +52,17 @@ public class AdresseTest {
         assertEquals("Trop drôle 😂", Adresse.pointFinal("Trop drôle 😂"));
         assertEquals("", Adresse.pointFinal(""));
     }
+
+    @Test
+    public void phraseColleeSepareeParUnPoint() {
+        assertEquals("Leur interface a été pensée par quelqu'un qui n'a jamais publié d'appli. Tu bloques sur quelle étape ?",
+                Adresse.pointFinal("Leur interface a été pensée par quelqu'un qui n'a jamais publié d'appli Tu bloques sur quelle étape ?"));
+        assertEquals("Je pars avec Max demain.", Adresse.pointFinal("Je pars avec Max demain."));
+    }
+
+    @Test
+    public void troisiemePersonneInterrogative() {
+        assertEquals("Les clés finissent toujours dans la poche !", Adresse.sansTroisiemePersonne(
+                "Les clés finissent toujours dans la poche ! Max essaie-t-il de résoudre ce mystère ?", "Max"));
+    }
 }

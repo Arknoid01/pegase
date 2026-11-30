@@ -712,11 +712,11 @@ public final class LocalServerChatBackend implements ChatBackend {
             Log.i(TAG, "formule d'ouverture répétée retirée");
             out = sansTic;
         }
-        // Question finale à chaque réponse : au plus une sur trois (sauf demande de travail).
+        // Question finale seulement si le message l'appelle et pas déjà posée (sauf demande de travail).
         if (!task) {
-            String sansQuestion = ChatbotVoice.rationQuestions(out, previousReplies);
+            String sansQuestion = ChatbotVoice.rationQuestions(out, previousReplies, user);
             if (!sansQuestion.equals(out)) {
-                Log.i(TAG, "question finale retirée (déjà une question il y a moins de 3 réponses)");
+                Log.i(TAG, "question finale retirée (message qui ne l'appelle pas, ou question récente)");
                 out = sansQuestion;
             }
         }
