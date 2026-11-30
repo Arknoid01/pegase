@@ -539,6 +539,7 @@ public final class LocalServerChatBackend implements ChatBackend {
         }
         if (task) u.append(ChatbotVoice.taskPrompt());
         u.append(com.pegasuscorp.orbe.chatbot.Adresse.ligneGenre(citees));   // « Rex : un mâle (dis « il ») »
+        if (!reformulate) u.append(Fond.ligne(user));   // comparaison / alternatives : sur le fond
         if (reproche) u.append(Premisses.ligneReproche(precedentUser));
         if (premisse != null) u.append(premisse);
         if (ligneSuite != null) u.append(ligneSuite);

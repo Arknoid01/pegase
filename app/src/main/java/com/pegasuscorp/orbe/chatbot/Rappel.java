@@ -28,6 +28,8 @@ public final class Rappel {
     public static final int MAX_LIGNES_MEMOIRE = 6;
     public static final int MAX_CAR_MEMOIRE = 700;
     public static float seuilSens = 0.55f;
+    /** Au-delà, un fait proche par le sens passe sans mot commun avec le message. */
+    public static float seuilSensSeul = 0.75f;
 
     private Rappel() {}
 
@@ -103,7 +105,11 @@ public final class Rappel {
                 float[] v = vecteurs.get(f.id);
                 if (v == null || ids.contains(f.id)) continue;
                 float s = dot(v, embMessage);
-                if (s >= seuilSens) scored.add(new Object[]{f, s});
+                // Sans mot porteur commun, seule une ressemblance très forte suffit : « j'ai bien
+                // travaillé sur Pégase ce soir » ramenait « les commandes de Noël sont faites »
+                // (0,55-0,75, banc réel 2026-11-30).
+                if (s >= seuilSens && (s >= seuilSensSeul || partage(motsMsg, f.phraseSource != null
+                        && !f.phraseSource.isEmpty() ? f.phraseSource : f.texte))) scored.add(new Object[]{f, s});
             }
             scored.sort((a, b) -> Float.compare((Float) b[1], (Float) a[1]));
             for (Object[] o : scored) {

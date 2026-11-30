@@ -125,7 +125,11 @@ public final class FaitExtracteur {
             LocalLlmServer server = LocalLlmServer.get(ctx);
             if (!server.isRemoteActive()) server.stop();
             List<String> textes = new ArrayList<>();
-            for (Carnet.Fait f : todo) textes.add(f.texte);
+            // Empreinte de SA phrase quand elle existe : l'habillage « Max a dit : « … » » des faits
+            // de repli rapprochait toutes les phrases entre elles (banc réel 2026-11-30).
+            for (Carnet.Fait f : todo) {
+                textes.add(f.phraseSource != null && !f.phraseSource.trim().isEmpty() ? f.phraseSource : f.texte);
+            }
             float[][] v = ChatbotStore.of(ctx).embedTexts(textes);
             Map<String, float[]> known = store.vecteurs();
             Carnet carnet = store.get();

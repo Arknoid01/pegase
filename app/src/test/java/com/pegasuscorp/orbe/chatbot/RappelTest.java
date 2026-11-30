@@ -79,6 +79,23 @@ public class RappelTest {
         assertFalse(r.bloc, r.bloc.contains("huîtres"));
     }
 
+    /** Banc réel 2026-11-30 : ressemblance moyenne sans mot commun → pas de rappel hors sujet. */
+    @Test
+    public void parLeSensMoyenExigeUnMotCommun() {
+        Carnet c = new Carnet();
+        Carnet.Fait a = c.ajouterFait("moi", "Max a dit : « les commandes de l'atelier sont faites. »",
+                "les commandes de l'atelier sont faites", jour(2026, 11, 20, 10));
+        Map<String, float[]> v = new HashMap<>();
+        v.put(a.id, new float[]{1f, 0f});
+        float[] moyen = {0.6f, 0.8f};
+        Rappel.Resultat r = Rappel.choisir("j'ai bien travaillé sur Nova ce soir",
+                Collections.emptyList(), c, v, moyen, NOW, false, null);
+        assertFalse(r.bloc, r.bloc.contains("commandes"));
+        Rappel.Resultat r2 = Rappel.choisir("les commandes sont arrivées ?",
+                Collections.emptyList(), c, v, moyen, NOW, false, null);
+        assertTrue(r2.bloc, r2.bloc.contains("commandes"));
+    }
+
     @Test
     public void resumeDuJourSurHier() {
         Carnet c = new Carnet();
