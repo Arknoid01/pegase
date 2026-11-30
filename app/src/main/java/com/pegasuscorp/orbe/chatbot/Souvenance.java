@@ -202,12 +202,29 @@ public final class Souvenance {
                     String avecAlias = c + " " + String.join(" ", aliasDe(e));
                     float sc = score(q, nomsQ, marqueur, avecAlias, veutNom);
                     if (sc > 0 && (best == null || sc > best.score)) {
-                        best = new Trouve("fiche", c, "D'après ce que je sais : " + c + ".", sc);
+                        best = new Trouve("fiche", c, ideeFiche(e, c.equals(qui) ? null : c.substring(qui.length() + 3)), sc);
                     }
                 }
             }
         }
         return best;
+    }
+
+    /**
+     * Idée tirée d'une fiche, dite naturellement : « Eva a une fille, Jade. » plutôt que
+     * « Eva, ton amie d'enfance : Eva a une fille, Jade (la fille d'Eva, pas la tienne). »
+     * Les parenthèses des fiches sont des notes pour les modèles : retirées.
+     */
+    static String ideeFiche(Fiches.Entite e, String fait) {
+        String role = e.role == null ? "" : e.role.trim();
+        if (fait == null) {
+            return "D'après ce que je sais, " + e.nom + (role.isEmpty() ? "" : ", c'est " + role) + ".";
+        }
+        String f = fait.replaceAll("\\s*\\([^)]*\\)", "").trim().replaceAll("[.!…]+$", "");
+        if (!f.isEmpty() && !fold(f).startsWith(fold(e.nom))) {
+            f = e.nom + (role.isEmpty() ? "" : " (" + role + ")") + " : " + f;
+        }
+        return "D'après ce que je sais, " + (f.isEmpty() ? e.nom : f) + ".";
     }
 
     private static List<String> aliasDe(Fiches.Entite e) {

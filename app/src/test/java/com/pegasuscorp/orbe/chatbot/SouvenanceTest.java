@@ -124,4 +124,15 @@ public class SouvenanceTest {
         List<String> fil2 = Arrays.asList("Mon frère s'appelle Paul.");
         assertNotNull(Souvenance.cherche("Comment s'appelle mon frère ?", fil2, null, null, "Max", "2026-11-30"));
     }
+
+    @Test
+    public void ideeFicheNaturelle() throws Exception {
+        Fiches f = new Fiches(new org.json.JSONObject("{\"moi\":{\"prenom\":\"Max\"},\"entites\":["
+                + "{\"id\":\"eva\",\"type\":\"personne\",\"nom\":\"Eva\",\"alias\":[\"eva\"],\"role\":\"ton amie d'enfance\","
+                + "\"faits\":[\"Eva a une fille, Jade (la fille d'Eva, pas la tienne)\",\"elle vit à Brest\"]}]}"));
+        Fiches.Entite e = f.entites.get(0);
+        assertEquals("D'après ce que je sais, Eva a une fille, Jade.", Souvenance.ideeFiche(e, e.faits.get(0)));
+        assertEquals("D'après ce que je sais, Eva (ton amie d'enfance) : elle vit à Brest.", Souvenance.ideeFiche(e, e.faits.get(1)));
+        assertEquals("D'après ce que je sais, Eva, c'est ton amie d'enfance.", Souvenance.ideeFiche(e, null));
+    }
 }

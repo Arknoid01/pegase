@@ -235,6 +235,42 @@ public final class ChatbotEngine {
 
     // ---------------------------------------------------------------- réponses
 
+    /** Il demande ce qu'Orbe sait d'une entité : le fait de la fiche est alors le bienvenu. */
+    static final Pattern DEMANDE_SAVOIR = Pattern.compile(
+            "(^|[^a-z])(dire sur|parle moi|parle-moi|sais sur|sais de|connais|te souviens|rappelle moi|rappelle-moi"
+                    + "|qui est|c'est qui|qu'est-ce que tu sais)([^a-z]|$)");
+
+    /**
+     * Variantes de banque sans fait de fiche hors sujet : une variante qui cite un fait d'une entité
+     * (≥ 2 mots porteurs du fait) que le message n'évoque pas est écartée s'il en reste d'autres.
+     * Banc 2026-11-30 : « il a encore fait des siennes » → « Ton chien, celui qui déteste qu'on
+     * lui mette des gouttes dans les yeux » (Qwen le recasait ensuite).
+     */
+    static List<String> sansFaitHorsSujet(List<String> variants, String key, List<Fiches.Entite> entities) {
+        if (variants == null || variants.size() < 2 || entities == null || entities.isEmpty()) return variants;
+        if (DEMANDE_SAVOIR.matcher(key).find()) return variants;
+        Set<String> msg = contentWords(key);
+        List<String> out = new ArrayList<>();
+        for (String v : variants) {
+            Set<String> vw = contentWords(Normalizer.normalize(v).key);
+            boolean horsSujet = false;
+            for (Fiches.Entite e : entities) {
+                for (String f : e.faits) {
+                    Set<String> fw = contentWords(Normalizer.normalize(f).key);
+                    fw.removeAll(contentWords(Normalizer.normalize(e.nom).key));
+                    int communs = 0, dansMsg = 0;
+                    for (String w : fw) {
+                        if (vw.contains(w)) communs++;
+                        if (msg.contains(w)) dansMsg++;
+                    }
+                    if (communs >= 2 && dansMsg == 0) horsSujet = true;
+                }
+            }
+            if (!horsSujet) out.add(v);
+        }
+        return out.isEmpty() ? variants : out;
+    }
+
     private String pick(List<String> variants) {
         List<String> fresh = new ArrayList<>();
         for (String v : variants) if (!served.contains(v)) fresh.add(v);
@@ -404,7 +440,7 @@ public final class ChatbotEngine {
             return d;
         }
         if (bs >= T_FORTE && be.direct) {
-            String reply = fill(pick(be.responses), sl);
+            String reply = fill(pick(sansFaitHorsSujet(be.responses, key, entities)), sl);
             if (reply != null) {
                 Decision d = new Decision("forte", "banque:" + be.id);
                 d.reply = laughCode(reply);
@@ -423,7 +459,7 @@ public final class ChatbotEngine {
             Decision d = new Decision("moyenne", "banque:" + be.id);
             for (Map.Entry<Integer, Float> h : hits.entrySet()) {
                 if (h.getValue() >= tMoy && h.getValue() >= bs - ECART_IDEE && d.ideas.size() < 2) {
-                    String txt = fill(pick(entries.get(h.getKey()).responses), sl);
+                    String txt = fill(pick(sansFaitHorsSujet(entries.get(h.getKey()).responses, key, entities)), sl);
                     if (txt != null) d.ideas.add(laughCode(txt));
                 }
             }
