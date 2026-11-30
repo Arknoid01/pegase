@@ -306,7 +306,34 @@ public final class LocalServerChatBackend implements ChatBackend {
         final String premisse = premisseObj == null ? null : premisseObj.ligne();
         if (reproche) Log.i(TAG, "reproche sur la réponse précédente");
         if (premisse != null) Log.i(TAG, "fausse prémisse relevée (fiche)");
-        if (chatbotEligible(user) && !reproche && premisse == null) {
+        // Question de rappel (« Où habite ma sœur déjà ? ») : le code cherche la réponse dans la
+        // conversation, puis le carnet, puis les fiches, et la donne comme UNE idée à reformuler.
+        // Ni banque (« le chien de mon voisin » → le chien de la fiche) ni web (banc mémoire 2026-11-29).
+        com.pegasuscorp.orbe.chatbot.Souvenance.Trouve souvenance = null;
+        if (chatbotEligible(user) && !reproche && premisse == null && !etat.coupeSouvenirs(now)) {
+            ChatbotEngine botS = ChatbotStore.of(app).get();
+            if (botS != null) {
+                try {
+                    souvenance = com.pegasuscorp.orbe.chatbot.Souvenance.cherche(user, userTurnsBefore(history, user),
+                            com.pegasuscorp.orbe.chatbot.CarnetStore.of(app).get(), fiches,
+                            UserProfileStore.getInstance(app).getUserName(), com.pegasuscorp.orbe.chatbot.Carnet.jour(now));
+                } catch (Exception e) {
+                    Log.w(TAG, "souvenance : " + e.getMessage());
+                }
+                if (souvenance != null && etat.violeSujet(souvenance.idee, now)) souvenance = null;
+                if (souvenance != null) {
+                    bot = botS;
+                    cb = souvenance.decision();
+                    benchDecision = cb;
+                    Log.i(TAG, "souvenance (" + souvenance.source + ") : « " + clip(souvenance.origine) + " »");
+                } else if (com.pegasuscorp.orbe.chatbot.Souvenance.sansTrace(user, !citees.isEmpty())) {
+                    Log.i(TAG, "question de rappel sans trace : réponse honnête du code");
+                    String[] v = com.pegasuscorp.orbe.chatbot.Souvenance.SANS_TRACE;
+                    return reponseEtat(botS, v[(int) (System.nanoTime() % v.length)], "memoire_sans_trace");
+                }
+            }
+        }
+        if (cb == null && chatbotEligible(user) && !reproche && premisse == null) {
             bot = ChatbotStore.of(app).get();
             if (bot != null) {
                 cb = bot.decide(cle);
@@ -377,7 +404,7 @@ public final class LocalServerChatBackend implements ChatBackend {
         String lastAssistant = changeSujet ? null : lastAssistantText(history);
 
         final boolean reformulate = cb != null && "moyenne".equals(cb.zone) && !cb.ideas.isEmpty()
-                && ligneSuite == null;
+                && (ligneSuite == null || souvenance != null);
         // Réponse libre derrière le chatbot (zone faible) : personnalité courte, sans le bloc
         // souvenirs ni la consigne « 4 à 6 phrases ». Le banc du 2026-11-25 montrait 60 %
         // d'inventions avec le grand prompt (« je me souviens de ton chien… », Fableris partout).
@@ -639,6 +666,14 @@ public final class LocalServerChatBackend implements ChatBackend {
             Log.i(TAG, "formule d'ouverture répétée retirée");
             out = sansTic;
         }
+        // Question finale à chaque réponse : au plus une sur trois (sauf demande de travail).
+        if (!task) {
+            String sansQuestion = ChatbotVoice.rationQuestions(out, previousReplies);
+            if (!sansQuestion.equals(out)) {
+                Log.i(TAG, "question finale retirée (déjà une question il y a moins de 3 réponses)");
+                out = sansQuestion;
+            }
+        }
         if (cb != null) {
             out = ChatbotVoice.cleanEmojis(out);
             if (task) out = ChatbotVoice.stripGreeting(out);
@@ -657,6 +692,13 @@ public final class LocalServerChatBackend implements ChatBackend {
                     benchGuard = true;
                     out = cb.ideas.get(0);
                 }
+            }
+            // Réponse de mémoire : le souvenir doit rester (ni démenti ni perdu), sinon la phrase du code.
+            if (reformulate && !benchGuard && cb.source != null && cb.source.startsWith("memoire:")
+                    && !com.pegasuscorp.orbe.chatbot.Souvenance.reformulationFidele(out, cb.ideas.get(0), user)) {
+                Log.i(TAG, "souvenance : reformulation infidèle, idée servie telle quelle");
+                benchGuard = true;
+                out = cb.ideas.get(0);
             }
             bot.rememberSpoken(out);
         }
@@ -1093,6 +1135,18 @@ public final class LocalServerChatBackend implements ChatBackend {
     }
 
     /** Les {@code n} derniers tours seulement (sans toucher à la fenêtre par paliers). */
+    /** Ses messages de la conversation avant le message en cours (20 au plus, du plus ancien au plus récent). */
+    static List<String> userTurnsBefore(List<Turn> history, String user) {
+        List<String> out = new ArrayList<>();
+        int end = history.size();
+        if (end > 0 && history.get(end - 1).fromUser && user.equals(history.get(end - 1).text == null ? "" : history.get(end - 1).text.trim())) end--;
+        for (int i = Math.max(0, end - 40); i < end; i++) {
+            Turn t = history.get(i);
+            if (t.fromUser && !t.system && t.text != null && !t.text.trim().isEmpty()) out.add(t.text.trim());
+        }
+        return out.size() > 20 ? new ArrayList<>(out.subList(out.size() - 20, out.size())) : out;
+    }
+
     private static List<Turn> lastTurns(List<Turn> history, int n) {
         int start = Math.max(0, history.size() - n);
         return new ArrayList<>(history.subList(start, history.size()));

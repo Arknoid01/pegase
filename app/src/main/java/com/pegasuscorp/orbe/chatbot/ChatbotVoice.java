@@ -60,6 +60,28 @@ public final class ChatbotVoice {
     }
 
     /**
+     * Questions finales rationnées : au plus une réponse sur trois finit par une question
+     * (banc 2026-11-29 : Qwen 10 réponses sur 14 finissaient par « … ? »). Si l'une des deux
+     * réponses précédentes finissait déjà par une question, la question finale part — sauf si
+     * la réponse n'est QUE cette question ou qu'il resterait moins de 3 mots.
+     *
+     * @param previousReplies réponses d'Orbe précédentes, dans l'ordre (la plus récente en dernier)
+     */
+    public static String rationQuestions(String out, List<String> previousReplies) {
+        if (out == null || !out.trim().endsWith("?") || previousReplies == null) return out;
+        int n = previousReplies.size();
+        boolean recente = false;
+        for (int i = Math.max(0, n - 2); i < n; i++) {
+            String p = previousReplies.get(i);
+            if (p != null && p.trim().endsWith("?")) recente = true;
+        }
+        if (!recente) return out;
+        String s = stripTrailingQuestions(out);
+        if (s.equals(out.trim()) || s.split("\\s+").length < 3) return out;
+        return s;
+    }
+
+    /**
      * « J'ai bien noté », « c'est noté », « je retiens »… : la discussion n'enregistre RIEN
      * (seuls les outils mémoire/agenda écrivent, avant elle). Journal 2026-11-28 : « Pas mal,
      * j'ai bien noté le nom et le contexte » pour une amie, alors que rien n'était noté.

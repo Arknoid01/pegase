@@ -27,6 +27,8 @@ public final class FaitVerif {
                 + "en une phrase à la 3e personne, avec seulement les mots de la phrase "
                 + "(remplace « je » par « " + p + " »). Garde les verbes de la phrase : "
                 + "n'écris pas « exprime », « apprend » ni « demande ». "
+                + "Sont des faits durables : où vit quelqu'un, un goût ou une habitude, le nom ou le métier "
+                + "d'un proche, le nom d'un animal, une date d'anniversaire, un achat important, un projet. "
                 + "Une question, une demande, un ordre, une recherche, une humeur, un projet du jour "
                 + "ou une anecdote n'est pas un fait durable. "
                 + "S'il n'y en a pas, écris RIEN.";
@@ -49,12 +51,25 @@ public final class FaitVerif {
     static {
         MOTS_VIDES.addAll(Arrays.asList(("il elle ils elles lui leur leurs son sa ses depuis aussi tres "
                 + "etait avait sera aura sont etre avoir fait font aime adore deteste possede "
-                + "habite vit travaille appelle chez pendant toujours souvent jamais plusieurs beaucoup "
+                + "habite vit appelle chez pendant toujours souvent jamais plusieurs beaucoup "
                 + "cela celui celle dont avant apres entre autre autres meme memes "
                 // verbes d'habillage : ils décrivent la phrase sans rien ajouter (pas « apprend », « demande »)
                 + "exprime exprime mentionne mentionnee indique indiquee souhaite souhaitait envisage envisagee "
-                + "veut voulait voudrait prefere privilegie hesite pense espere serait seraient considere estime trouve").split(" ")));
+                + "veut voulait voudrait prefere privilegie hesite pense espere serait seraient considere estime trouve "
+                + "prevoit compte croit crois apprend "
+                // reformulations sûres d'un nombre de la phrase (« pas dépasser 800 euros » → « budget de 800 euros »)
+                + "budget maximum minimum environ "
+                // reformulations courantes de Qwen (banc 2026-11-30 : « nommé Hugo », « appelé Rex »,
+                // « a pour habitude de boire son café », « fête son anniversaire »)
+                + "nomme nommee appele appelee habitude boire fete").split(" ")));
+        // « travaille » n'est PAS un mot vide : « mon dernier hiver à l'usine » donnait
+        // « Max travaille à l'usine » (faux : il s'en va).
     }
+
+    /** État du moment, pas un fait durable (« à découvert sur son compte », « fatigué »). */
+    static final Pattern PASSAGER = Pattern.compile(
+            "(^|[^a-z])(a decouvert|fatigue|fatiguee|malade|enerve|enervee|stresse|stressee|de mauvaise humeur"
+                    + "|en ce moment|actuellement|aujourd'hui|ce soir|ce matin|cette semaine)([^a-z]|$)");
 
     private static final Pattern NOMBRE = Pattern.compile("\\d+");
     private static final Pattern MOT = Pattern.compile("[\\p{L}][\\p{L}'’-]*");
@@ -73,6 +88,7 @@ public final class FaitVerif {
         if (fait.contains("[") || fait.contains("]") || fait.contains("?")) return "crochet ou question";
         if (fait.contains("«") || fait.contains("»") || fait.contains("\"")) return "citation";
         if (fold(fait).contains("impression")) return "impression";
+        if (PASSAGER.matcher(fold(fait)).find()) return "état passager";
         // Le fait doit garder la personne ou la chose dont parle la phrase (fiche citée) : sinon le
         // modèle a changé de sujet (« Rex a fait des siennes » → « Yannick a fait des siennes »).
         if (fiches != null) {
@@ -80,6 +96,10 @@ public final class FaitVerif {
             if (!citees.isEmpty()) {
                 String ff = fold(fait);
                 boolean garde = false;
+                // La fiche est retrouvée dans le fait par un alias (« Leclerc » → fiche « la F1 »).
+                for (Fiches.Entite e : fiches.find(Normalizer.normalize(fait).key)) {
+                    for (Fiches.Entite c : citees) if (c.id.equals(e.id)) garde = true;
+                }
                 for (Fiches.Entite e : citees) {
                     for (String w : fold(e.nom).split("[^a-z0-9]+")) {
                         if (w.length() >= 3 && ff.contains(w)) garde = true;
@@ -110,10 +130,31 @@ public final class FaitVerif {
                 continue;
             }
             if (fw.length() < 4 || MOTS_VIDES.contains(fw)) continue;
-            String pre = fw.length() > 5 ? fw.substring(0, 5) : fw;
+            // Radical : 5 lettres, 4 pour les mots courts (« croit » ↔ « crois », « veut » ↔ « veux »).
+            String pre = fw.substring(0, Math.min(fw.length(), fw.length() <= 6 ? 4 : 5));
             if (!prefixesPhrase.contains(pre) && !connus.contains(fw)) return "mot absent : " + w;
         }
         return null;
+    }
+
+    /**
+     * Le modèle a vu un fait mais l'a reformulé avec des mots absents de la phrase (« Max sait
+     * que… », « a le goût de boire… » : Qwen change de tournure d'un passage à l'autre, banc
+     * 2026-11-30). Le code garde alors SA phrase, citée : rien d'inventé possible. Seulement pour
+     * « mot absent » et « trop long » ; les autres rejets (nombre, nom, entité perdue…) restent.
+     *
+     * @return le fait de repli, ou null
+     */
+    public static String repli(String raison, String phrase, String prenom) {
+        if (raison == null || phrase == null || phrase.trim().isEmpty()) return null;
+        if (!raison.startsWith("mot absent") && !raison.equals("trop long")) return null;
+        // Il parle de lui ou d'un proche (« je préfère », « mon voisin ») : pas « Toujours pas de neige ».
+        if (!CandidatFilter.PREMIERE_PERSONNE.matcher(fold(phrase)).find()) return null;
+        String p = phrase.trim().replaceAll("[«»\"]", "");
+        if (p.split("\\s+").length > 30) return null;
+        if (!p.matches("(?s).*[.!…]$")) p = p + ".";
+        String qui = prenom == null || prenom.isEmpty() ? "Il" : prenom;
+        return qui + " a dit : « " + p + " »";
     }
 
     private static Set<String> prefixes(String foldedText) {
@@ -122,6 +163,7 @@ public final class FaitVerif {
         while (m.find()) {
             String w = m.group();
             out.add(w.length() > 5 ? w.substring(0, 5) : w);
+            out.add(w.length() > 4 ? w.substring(0, 4) : w);
         }
         return out;
     }

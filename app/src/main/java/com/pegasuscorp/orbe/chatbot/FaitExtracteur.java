@@ -41,6 +41,12 @@ public final class FaitExtracteur {
         String raison = FaitVerif.verifie(fait, phrase, prenom, fiches);
         JSONObject r = new JSONObject().put("phrase", phrase).put("brut", brut)
                 .put("ms", System.currentTimeMillis() - t0);
+        String repli = FaitVerif.repli(raison, phrase, prenom);
+        if (repli != null) {
+            r.put("repli", raison);
+            fait = repli;
+            raison = null;
+        }
         if (raison != null) return r.put("rejet", raison);
         String entite = FaitVerif.range(fait, phrase, prenom, fiches);
         r.put("fait", fait).put("entite", entite);

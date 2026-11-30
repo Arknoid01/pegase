@@ -30,7 +30,8 @@ public class CarnetTest {
                 + "\"faits\":[\"elle a un cheval, Brume\",\"tu refais son site web\"]},"
                 + "{\"id\":\"brume\",\"type\":\"animal\",\"nom\":\"Brume\",\"alias\":[\"brume\",\"le cheval\"],\"role\":\"le cheval de Léa\",\"genre\":\"m\"},"
                 + "{\"id\":\"pixel\",\"type\":\"animal\",\"nom\":\"Pixel\",\"alias\":[\"pixel\",\"ma chienne\"],\"role\":\"ta chienne\",\"genre\":\"f\"},"
-                + "{\"id\":\"nova\",\"type\":\"projet\",\"nom\":\"Nova\",\"alias\":[\"nova\"],\"role\":\"ton jeu de cartes\"}]}"));
+                + "{\"id\":\"nova\",\"type\":\"projet\",\"nom\":\"Nova\",\"alias\":[\"nova\"],\"role\":\"ton jeu de cartes\"},"
+                + "{\"id\":\"voile\",\"type\":\"sujet\",\"nom\":\"la voile\",\"alias\":[\"voile\",\"catamaran\",\"vendee globe\"]}]}"));
     }
 
     // ------------------------------------------------------------------ carnet
@@ -161,5 +162,96 @@ public class CarnetTest {
         assertEquals("lea", FaitVerif.range("Léa a une selle neuve.", "Léa a acheté une selle", "Max", f));
         assertEquals("nouveau:Hugo", FaitVerif.range("Le frère de Max s'appelle Hugo.", "Mon frère s'appelle Hugo", "Max", f));
         assertEquals("moi", FaitVerif.range("Max travaille à la boutique.", "Je travaille à la boutique", "Max", f));
+    }
+
+    // ------------------------------------------------------------------ banc extraction 2026-11-29
+
+    @Test
+    public void aimeraisEtQuestionFinaleRestentCandidats() throws Exception {
+        Fiches f = fiches();
+        assertEquals(1, CandidatFilter.candidats("J'aimerais créer une petite application qui range mes fichiers.", f, null).size());
+        List<CandidatFilter.Phrase> c = CandidatFilter.candidats(
+                "Je suis fan de catamaran depuis des années et toujours pareil, tu sais combien ça coûte ?", f, null);
+        assertEquals(1, c.size());
+        assertFalse(c.get(0).texte.contains("?"));
+        assertTrue(CandidatFilter.candidats("Je suis fatigué, tu peux m'aider ?", f, null).isEmpty());
+        // Message de plusieurs phrases : la phrase porteuse est candidate, pas les autres.
+        assertEquals(1, CandidatFilter.candidats("Je réfléchis à développer un petit jeu de gestion spatial. "
+                + "Le joueur commencerait avec un vaisseau modeste.", f, null).size());
+    }
+
+    @Test
+    public void prochesElargis() throws Exception {
+        assertNotNull(CandidatFilter.evalue("Ma cousine Inès fête ses 30 ans en mars.", fiches(), null));
+        assertNotNull(CandidatFilter.evalue("Mon oncle Paul habite près de Nantes.", fiches(), null));
+    }
+
+    @Test
+    public void cadrageDUneDemandeNestPasUnFait() throws Exception {
+        Fiches f = fiches();
+        assertTrue(CandidatFilter.candidats("J'ai 45 minutes devant moi. Je voudrais améliorer mon application sans toucher au code. "
+                + "Propose-moi trois choses concrètes.", f, null).isEmpty());
+        assertTrue(CandidatFilter.candidats("J'ai 150 € de budget pour trois articles. Calcule le total.", f, null).isEmpty());
+        assertTrue(CandidatFilter.candidats("Le catamaran de Léa a chaviré hier soir, tu as des nouvelles ?", f, null).isEmpty());
+        assertTrue(CandidatFilter.candidats("On reprend notre projet dont on avait parlé. J'aimerais continuer là où on s'était arrêtés. "
+                + "Tu peux me rappeler où on en était ?", f, null).isEmpty());
+        // Un vrai projet dans un message qui finit par une demande reste candidat.
+        assertEquals(1, CandidatFilter.candidats("J'aimerais créer une petite application Android qui range mes fichiers. "
+                + "Propose-moi une première version.", f, null).size());
+    }
+
+    @Test
+    public void verifieAliasConjugaisonEtBudget() throws Exception {
+        Fiches f = fiches();
+        assertNull(FaitVerif.verifie("Max aime le catamaran.", "J'aime le catamaran mais il faut arrêter", "Max", f));
+        assertNull(FaitVerif.verifie("Max croit que c'est son dernier Noël au magasin.",
+                "je crois c'est vraiment mon dernier noel au magasin", "Max", f));
+        assertNull(FaitVerif.verifie("Max veut un ordinateur portable, budget maximum de 800 euros.",
+                "Je voudrais un ordinateur portable, mais je ne veux pas dépasser 800 euros.", "Max", f));
+        // Toujours rejetés : mot inventé, nombre absent.
+        assertNotNull(FaitVerif.verifie("Max collectionne les catamarans.", "J'aime le catamaran", "Max", f));
+        assertNotNull(FaitVerif.verifie("Max a un budget de 900 euros.", "je ne veux pas dépasser 800 euros", "Max", f));
+    }
+
+    /** Banc 2026-11-30 : reformulations de Qwen gardées, faux faits rejetés. */
+    @Test
+    public void reformulationsQwenEtFauxFaits() throws Exception {
+        Fiches f = fiches();
+        assertNull(FaitVerif.verifie("Max a un voisin nommé Hugo qui possède un berger allemand appelé Rex.",
+                "Mon voisin Hugo a un berger allemand qui s'appelle Rex.", "Max", f));
+        assertNull(FaitVerif.verifie("Max a pour habitude de boire son café sans sucre.",
+                "Je préfère le café sans sucre.", "Max", f));
+        assertNull(FaitVerif.verifie("Max fête son anniversaire le 2 août.",
+                "Mon anniversaire si jamais c'est le 2 août", "Max", f));
+        assertNull(FaitVerif.verifie("Zoé fête ses 30 ans en mars.", "Ma cousine Zoé fête ses 30 ans en mars.", "Max", f));
+        // « dernier hiver à l'usine » ne dit pas qu'il y travaille (il s'en va).
+        assertNotNull(FaitVerif.verifie("Max travaille à l'usine.",
+                "ca y est je crois c'est vraiment mon dernier hiver a l'usine", "Max", f));
+        assertNull(FaitVerif.verifie("Max travaille à l'usine.", "Je travaille à l'usine depuis dix ans", "Max", f));
+        // État du moment.
+        assertNotNull(FaitVerif.verifie("Max se trouve à découvert sur son compte en banque.",
+                "Mince je suis à découvert sur mon compte en banque", "Max", f));
+    }
+
+    @Test
+    public void demandesEtEtatsDuMomentPasCandidats() throws Exception {
+        Fiches f = fiches();
+        assertNull(CandidatFilter.evalue("Je veux programmer un rappel intitulé « Vérifier les sauvegardes ».", f, null));
+        assertNull(CandidatFilter.evalue("Mince j'ai pas assez je suis à découvert sur mon compte en banque", f, null));
+        assertNotNull(CandidatFilter.evalue("Mon voisin Hugo a un berger allemand qui s'appelle Rex.", f, null));
+        assertNotNull(CandidatFilter.evalue("Je veux acheter un ordinateur portable pour jouer", f, null));
+    }
+
+    @Test
+    public void repliSurLaPhraseCitee() {
+        assertEquals("Max a dit : « Je préfère le café sans sucre. »",
+                FaitVerif.repli("mot absent : goût", "Je préfère le café sans sucre.", "Max"));
+        assertEquals("Max a dit : « mon anniversaire c'est le 2 août. »",
+                FaitVerif.repli("trop long", "mon anniversaire c'est le 2 août", "Max"));
+        assertNull(FaitVerif.repli("nombre absent : 900", "je ne veux pas dépasser 800 euros", "Max"));
+        assertNull(FaitVerif.repli("entité perdue", "Pixel a encore fait des siennes", "Max"));
+        assertNull(FaitVerif.repli("état passager", "je suis à découvert", "Max"));
+        assertNull(FaitVerif.repli(null, "Je préfère le café sans sucre.", "Max"));
+        assertNull(FaitVerif.repli("mot absent : persistance", "Toujours pas de neige c'est fous ça", "Max"));
     }
 }

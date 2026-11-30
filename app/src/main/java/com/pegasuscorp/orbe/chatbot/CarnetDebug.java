@@ -51,11 +51,21 @@ public final class CarnetDebug {
                 String phrase = o instanceof JSONObject ? ((JSONObject) o).optString("phrase") : String.valueOf(o);
                 JSONObject r;
                 try {
-                    // Même chemin que la vraie passe : le filtre de candidats passe avant le modèle.
-                    if (CandidatFilter.evalue(phrase, fiches, null) == null) {
+                    // Même chemin que la vraie passe : le message est découpé en phrases, le filtre de
+                    // candidats passe avant le modèle ; le premier fait gardé compte pour le banc.
+                    List<CandidatFilter.Phrase> cands = CandidatFilter.candidats(phrase, fiches, null);
+                    if (cands.isEmpty()) {
                         r = new JSONObject().put("phrase", phrase).put("brut", "").put("ms", 0).put("rejet", "filtre");
                     } else {
-                        r = FaitExtracteur.extraireUne(ctx, phrase, fiches, null, false);
+                        r = null;
+                        long ms = 0;
+                        for (CandidatFilter.Phrase c : cands) {
+                            JSONObject ri = FaitExtracteur.extraireUne(ctx, c.texte, fiches, null, false);
+                            ms += ri.optLong("ms", 0);
+                            r = ri;
+                            if (!ri.optString("fait").isEmpty() && ri.optString("rejet").isEmpty()) break;
+                        }
+                        r.put("ms", ms).put("candidats", cands.size());
                     }
                 } catch (Exception e) {
                     r = new JSONObject().put("phrase", phrase).put("err", String.valueOf(e));
