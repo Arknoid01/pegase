@@ -62,7 +62,8 @@ public final class Souvenance {
 
     /** Mots de la question qui ne disent rien du sujet. */
     private static final Set<String> MOTS_RAPPEL = new HashSet<>(Arrays.asList(
-            "souvi", "rappe", "sais", "conna", "memoi", "retenu", "avais", "parle", "bient", "exact", "prena"));
+            "souvi", "rappe", "sais", "conna", "memoi", "retenu", "avais", "parle", "bient", "exact", "prena",
+            "chose", "quelq", "truc", "trucs"));
 
     /** Proches, animaux : un mot qui à lui seul désigne le sujet (poids 2). */
     private static final Set<String> PROCHES = new HashSet<>(Arrays.asList(
@@ -170,7 +171,8 @@ public final class Souvenance {
                 for (String phrase : p.trim().split("(?<=[.!…])\\s+")) {
                     float sc = score(q, nomsQ, marqueur, phrase, veutNom);
                     if (sc > 0 && (best == null || sc > best.score)) {
-                        best = new Trouve("fil", phrase.trim(), "Tu m'as dit tout à l'heure " + queDe(deuxieme(phrase)), sc);
+                        String utile = depuisClauseUtile(phrase, q, nomsQ);
+                        best = new Trouve("fil", utile, "Tu m'as dit tout à l'heure " + queDe(deuxieme(utile)), sc);
                     }
                 }
             }
@@ -250,6 +252,27 @@ public final class Souvenance {
             "Aucun souvenir de ça, tu ne m'as pas dit. Tu me le dis ?",
     };
 
+    /**
+     * Sans les propositions de tête qui ne parlent pas du sujet (« Bas pas grand-chose, aujourd'hui on
+     * est allés voir le chat… » → « aujourd'hui on est allés voir le chat… », journal 2026-11-30).
+     */
+    static String depuisClauseUtile(String phrase, Set<String> q, Set<String> nomsQ) {
+        String[] parts = phrase.trim().split("\\s*,\\s*");
+        if (parts.length < 2) return phrase.trim();
+        for (int i = 0; i < parts.length; i++) {
+            Set<String> r = racines(fold(parts[i]));
+            boolean utile = false;
+            for (String w : q) if (r.contains(w)) utile = true;
+            if (!utile && !noms(parts[i]).isEmpty()) utile = true;
+            if (utile) {
+                if (i == 0) return phrase.trim();
+                String reste = String.join(", ", java.util.Arrays.copyOfRange(parts, i, parts.length));
+                return reste.isEmpty() ? phrase.trim() : reste;
+            }
+        }
+        return phrase.trim();
+    }
+
     /** La reformulation nie le souvenir qu'on vient de lui donner. */
     static final Pattern DENI = Pattern.compile(
             "(^|[^a-z])(jamais parle|n'en a jamais|aucune idee|aucune trace|pas de trace|je ne sais pas"
@@ -286,7 +309,14 @@ public final class Souvenance {
         Set<String> dits = racines(fo);
         int gardes = 0;
         for (String w : utiles) if (dits.contains(w)) gardes++;
-        return gardes * 2 >= utiles.size();
+        if (gardes * 2 >= utiles.size()) return true;
+        // Longue phrase d'origine (> 6 mots utiles) : tous ses prénoms + un tiers des mots suffisent
+        // (« on vient d'adopter Prune, on la récupère la semaine prochaine » était refusé).
+        if (utiles.size() > 6 && gardes * 3 >= utiles.size()) {
+            for (String n : noms(idee)) if (!dits.contains(n)) return false;
+            return true;
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ personnes
@@ -349,7 +379,8 @@ public final class Souvenance {
         if (Arrays.asList("tu", "ton", "ta", "tes", "le", "la", "les", "un", "une", "des", "il", "elle", "on").contains(premier)) {
             s = Character.toLowerCase(s.charAt(0)) + s.substring(1);
         }
-        boolean elision = s.matches("(?i)^(il|elle|ils|elles|on|un|une)\\b.*");
+        boolean elision = s.matches("(?i)^(il|elle|ils|elles|on|un|une)\\b.*")
+                || s.matches("(?iu)^[aeiouâàéèêîïôû].*");   // « qu'aujourd'hui », « qu'avec »
         return (elision ? "qu'" : "que ") + s + ".";
     }
 

@@ -415,6 +415,9 @@ public final class ChatbotEngine {
             Entry e = entries.get(i);
             boolean anchored = best[i] >= T_SANS_ANCRE || !Collections.disjoint(words, e.vocab)
                     || !Collections.disjoint(entIds, e.entites);
+            // Entrée liée à un proche / un animal : seulement s'il est cité (journal 2026-11-30 :
+            // « c'est une tour, mon but c'est de l'améliorer » → banque du chien à 0,81).
+            if (lieeAUnProche(e) && Collections.disjoint(entIds, e.entites)) anchored = false;
             if (anchored) hits.put(i, best[i]);
         }
         if (hits.isEmpty()) hits.put(order[0], 0f);
@@ -493,6 +496,19 @@ public final class ChatbotEngine {
 
     static final int EVENEMENT_MIN_MOTS = 5;
     static final int EVENEMENT_MIN_NOUVEAUX = 2;
+
+    /**
+     * Entrée liée à une personne ou un animal des fiches. Pas les projets ni les lieux : leurs entrées
+     * servent aussi à des phrases générales (« encouragement », « trop de projets » : banc de parité).
+     */
+    private boolean lieeAUnProche(Entry e) {
+        if (e.entites.isEmpty()) return false;
+        for (Fiches.Entite f : fiches.entites) {
+            if (!e.entites.contains(f.id)) continue;
+            if ("personne".equals(f.type) || "animal".equals(f.type)) return true;
+        }
+        return false;
+    }
 
     private static boolean evenementRaconte(String key, Set<String> words, Entry be, Set<String> entIds,
             List<Fiches.Entite> entities) {

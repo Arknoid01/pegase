@@ -135,4 +135,22 @@ public class SouvenanceTest {
         assertEquals("D'après ce que je sais, Eva (ton amie d'enfance) : elle vit à Brest.", Souvenance.ideeFiche(e, e.faits.get(1)));
         assertEquals("D'après ce que je sais, Eva, c'est ton amie d'enfance.", Souvenance.ideeFiche(e, null));
     }
+
+    /** Journal 2026-11-30 : message sans point, début sans rapport, bonne reformulation refusée. */
+    @Test
+    public void messageLongSansPoint() {
+        String dit = "Bas pas grands chose, aujourd'hui on est allés voir le chat qu'on vient d'adopter, "
+                + "Prune elle s'appelle, normalement on la récupère la semaine prochaine";
+        Souvenance.Trouve t = Souvenance.cherche("Tu as quelque chose sur mon chat ?", Arrays.asList(dit),
+                null, null, "Max", "2026-11-30");
+        assertNotNull(t);
+        assertFalse(t.idee, t.idee.contains("Bas pas"));
+        assertTrue(t.idee, t.idee.contains("Prune"));
+        assertTrue(t.idee, t.idee.startsWith("Tu m'as dit tout à l'heure qu'aujourd'hui"));
+        assertTrue(Souvenance.reformulationFidele(
+                "Tu as raison, on vient d'adopter Prune et normalement on la récupère la semaine prochaine !",
+                t.idee, "Tu as quelque chose sur mon chat ?"));
+        assertFalse(Souvenance.reformulationFidele("Un chat, c'est toujours une belle aventure !",
+                t.idee, "Tu as quelque chose sur mon chat ?"));
+    }
 }

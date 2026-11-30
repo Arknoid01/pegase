@@ -109,6 +109,20 @@ public final class LocalCommandRouter {
                     + "quoi de neuf ce matin)");
     private static final Pattern Q_F1 = Pattern.compile(
             "(\\bf1\\b|formule 1|debrief f1|week[- ]?end f1)");
+    /**
+     * Une vraie demande F1 (résultats, classement, horaires…) ou un message très court
+     * (« debrief F1 »). Pas une phrase de discussion qui cite la F1 (journal 2026-11-29 :
+     * « malheureusement il y a le gp de f1 en même temps 😂 » → fiche complète du Grand Prix).
+     */
+    static final Pattern F1_DEMANDE = Pattern.compile(
+            "\\b(debrief|resultats?|classements?|gagne|vainqueur|podium|qualifs?|qualifications?|grille|depart|"
+                    + "quand|prochain|prochaine|heure|horaires?|ou en est|en direct|live|infos?|news|resume|donne|"
+                    + "montre|dis[- ]moi|statut|status|championnat|calendrier|pole)\\b");
+
+    static boolean estDemandeF1(String fk) {
+        return fk.split("\\s+").length <= 4 || F1_DEMANDE.matcher(fk).find();
+    }
+
     private static final Pattern Q_REMIND = Pattern.compile(
             "^rappelle[- ]?moi\\s+(?:de |d')?(.{3,})$");
     /** SMS / WhatsApp non lus — analyseur sans modèle. */
@@ -118,6 +132,13 @@ public final class LocalCommandRouter {
                     + "qui m'a ecrit|qui ma ecrit");
 
     /** Batterie DU TÉLÉPHONE (app Jauge) — pas celle d'un portable à acheter ni d'une voiture. */
+    /**
+     * Photo astronomique du jour : l'outil existait mais seule la voix le déclenchait (journal
+     * 2026-11-29 : « Tu as la photo du jour de la nasa ? » → « Pas de photo sous les yeux »).
+     */
+    static final Pattern Q_NASA = Pattern.compile(
+            "\\b(nasa|apod)\\b|photo (astronomique |de l'espace |de l'astronomie )?du jour|image (astronomique )?du jour");
+
     private static final Pattern Q_BATTERY = Pattern.compile(
             "\\b(batterie|niveau de charge)\\b");
     private static final Pattern Q_BATTERY_NOT = Pattern.compile(
@@ -163,6 +184,10 @@ public final class LocalCommandRouter {
                 if (h > 23 || mi > 59 || !leftover.isEmpty()) return null;
                 a.put("hour", h).put("minute", mi);
                 return decision("alarm", a);
+            }
+            if (Q_NASA.matcher(fk).find() && fk.split("\\s+").length <= 15
+                    && !fk.matches(".*\\b(c'est quoi|qu'est-ce que|histoire|fusee|mission|artemis)\\b.*")) {
+                return decision("nasa", new JSONObject());
             }
             if (Q_BATTERY.matcher(fk).find() && !Q_BATTERY_NOT.matcher(fk).find()
                     && !Q_BATTERY_REASONING.matcher(fk).find() && fk.split("\\s+").length <= 22) {
@@ -226,7 +251,7 @@ public final class LocalCommandRouter {
                         .put("text", capitalize(stripEnd(orig.substring(m.start(1)))))
                         .put("is_reminder", true));
             }
-            if (Q_F1.matcher(fk).find()) {
+            if (Q_F1.matcher(fk).find() && estDemandeF1(fk)) {
                 return decision("f1", new JSONObject().put("action", "debrief").put("mode", "quick"));
             }
         } catch (Exception ignored) {
@@ -277,6 +302,7 @@ public final class LocalCommandRouter {
         for (String[] r : ROUTES) {
             if (Pattern.compile(r[1]).matcher(f).find()) out.add(r[0]);
         }
+        if (out.contains("f1") && !estDemandeF1(f)) out.remove("f1");
         if (Q_MSG_UNREAD.matcher(f).find()) {
             out.add("messageries");
             out.remove("sms");

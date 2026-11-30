@@ -70,4 +70,25 @@ public class LocalCommandRouterGuardTest {
         assertEquals("batterie", LocalCommandRouter.quickParse("pourquoi ma batterie se vide aussi vite ?")
                 .toolIds.get(0));
     }
+
+    /** Journal 2026-11-29 : la photo du jour n'était déclenchée qu'à la voix. */
+    @Test
+    public void photoNasaDuJour() throws Exception {
+        LocalCommandRouter.Decision d = LocalCommandRouter.quickParse("Tu as la photo du jour de la nasa ?");
+        org.junit.Assert.assertNotNull(d);
+        assertEquals("nasa", d.toolIds.get(0));
+        assertEquals("nasa", LocalCommandRouter.quickParse("montre moi l'image astronomique du jour").toolIds.get(0));
+        org.junit.Assert.assertNull(LocalCommandRouter.quickParse("c'est quoi la mission artemis de la nasa ?"));
+    }
+
+    /** Journal 2026-11-29 : une phrase qui cite la F1 n'est pas une demande de fiche. */
+    @Test
+    public void f1SeulementSurDemande() throws Exception {
+        String dit = "Je suis très content mais malheureusement il y a le gp de f1 en même temps 😂";
+        org.junit.Assert.assertNull(LocalCommandRouter.quickParse(dit));
+        org.junit.Assert.assertFalse(LocalCommandRouter.route(dit).contains("f1"));
+        assertEquals("f1", LocalCommandRouter.quickParse("debrief F1").toolIds.get(0));
+        assertEquals("f1", LocalCommandRouter.quickParse("qui a gagné en F1 ce week-end ?").toolIds.get(0));
+        org.junit.Assert.assertTrue(LocalCommandRouter.route("c'est quand le prochain grand prix ?").contains("f1"));
+    }
 }
