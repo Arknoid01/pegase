@@ -43,6 +43,34 @@ public final class Suite {
             "(?<![a-z])(idees?|conseils?|aide|aider|propose|proposer|propositions?|suggestions?|astuces?"
                     + "|comment (je )?fai(s|re)|tu ferais quoi|on fait quoi|des pistes|par quoi commencer)(?![a-z])");
 
+    /**
+     * « aide / aider » n'est une demande que s'il s'adresse à Orbe ou dit son besoin : « papa est
+     * passé m'aider » est un récit (banc PC 2026-12-01 : conseils canapé-thé hors sujet).
+     */
+    static final Pattern AIDE_SEULE = Pattern.compile("(?<![a-z])aider?(?![a-z])");
+    static final Pattern AIDE_DEMANDEE = Pattern.compile(
+            "(?<![a-z])(tu|te|t'|toi|moi|besoin|svp|stp|s'il te plait)(?![a-z])");
+
+    /**
+     * Autre piste pour le même but (« Ou un navigateur qui… » après « commencer par l'agenda ») :
+     * sur le texte brut en minuscules, « où » accentué exclu ; pas une question.
+     */
+    static final Pattern ALTERNATIVE = Pattern.compile("^(ou alors|ou bien|ou plutôt|ou plutot|ou sinon|ou)\\s+\\S");
+
+    static boolean demande(String folded) {
+        Matcher m = DEMANDE.matcher(folded);
+        while (m.find()) {
+            if (!AIDE_SEULE.matcher(m.group()).matches()) return true;
+            if (AIDE_DEMANDEE.matcher(folded).find()) return true;
+        }
+        return false;
+    }
+
+    static boolean alternative(String user) {
+        String t = user.trim().toLowerCase(java.util.Locale.FRENCH);
+        return !t.endsWith("?") && ALTERNATIVE.matcher(t).find();
+    }
+
     /** Il annonce un changement de sujet : on ne reparle pas de ce qui précède. */
     public static boolean changeDeSujet(String user) {
         return user != null && CHANGE.matcher(fold(user).trim()).find();
@@ -88,7 +116,7 @@ public final class Suite {
         return !retire || r.isEmpty() ? out : r;
     }
 
-    public enum Genre { AUCUNE, ENCHAINE, RENVOI }
+    public enum Genre { AUCUNE, ENCHAINE, RENVOI, ALTERNATIVE }
 
     /** Comment {@code user} se rattache au message précédent de l'utilisateur. */
     public static Genre genre(String user, String precedent) {
@@ -100,7 +128,8 @@ public final class Suite {
         if (RENVOI.matcher(sansFige).find()) return Genre.RENVOI;
         // Demande d'aide courte sans sujet à elle (« si tu as des astuces je prends ») : sur ce qui
         // précède (banc réel 2026-11-30 : banque « petit projet » → « on en reparle dans trois semaines »).
-        if (DEMANDE.matcher(sansFige).find() && f.split("\\s+").length <= 8) return Genre.RENVOI;
+        if (demande(sansFige) && f.split("\\s+").length <= 8) return Genre.RENVOI;
+        if (alternative(user)) return Genre.ALTERNATIVE;
         if (ENCHAINE.matcher(f).find()) return Genre.ENCHAINE;
         return Genre.AUCUNE;
     }
@@ -111,10 +140,15 @@ public final class Suite {
         if (g == Genre.AUCUNE) return null;
         String p = precedent.trim();
         if (p.length() > 160) p = p.substring(0, 157).trim() + "…";
+        if (g == Genre.ALTERNATIVE) {
+            return "[Juste avant il disait : « " + p + " ». Maintenant il propose une AUTRE piste pour le "
+                    + "même but : réponds sur cette nouvelle piste (son message), concrètement ; ne reparle "
+                    + "pas de la précédente.]\n";
+        }
         return g == Genre.RENVOI
                 ? "[Il parle encore de ce qu'il disait juste avant : « " + p + " ». « ça » renvoie à ça : "
                         + "réponds précisément sur ce sujet, en le nommant."
-                        + (DEMANDE.matcher(fold(user)).find()
+                        + (demande(fold(user))
                                 ? " Il te demande de l'aide : donne directement 2 ou 3 propositions concrètes, "
                                         + "ne réponds pas seulement par une question."
                                 : "")

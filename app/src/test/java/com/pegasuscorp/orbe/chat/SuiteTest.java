@@ -85,4 +85,28 @@ public class SuiteTest {
         assertEquals(Suite.Genre.RENVOI, Suite.genre("Si tu as des astuces je prends 😅", prec));
         org.junit.Assert.assertTrue(Suite.ligne("Si tu as des astuces je prends 😅", prec).contains("propositions concrètes"));
     }
+
+    /** Banc PC 2026-12-01 : « papa est passé m'aider » pris pour une demande d'aide. */
+    @Test
+    public void aideRacontee_pasUneDemande() {
+        String avant = "je suis vraiment crevé ce soir x)";
+        assertNull(Suite.ligne("papa est passé m'aider ce matin heureusement", avant));
+        assertNull(Suite.ligne("mon frère m'a aidé à tout ranger", avant));
+        assertEquals(Suite.Genre.RENVOI, Suite.genre("tu peux m'aider ?", RDV));
+        assertEquals(Suite.Genre.RENVOI, Suite.genre("j'ai besoin d'aide", RDV));
+        assertEquals(Suite.Genre.RENVOI, Suite.genre("si tu as des astuces je prends", RDV));
+    }
+
+    /** Banc PC 2026-12-01 : « Ou un navigateur… » → réponse sur l'agenda d'avant. */
+    @Test
+    public void autrePiste() {
+        String avant = "J'avais pensé à commencer simple avec l'agenda";
+        assertEquals(Suite.Genre.ALTERNATIVE, Suite.genre("Ou un navigateur qui n'envoie pas les cookie", avant));
+        String l = Suite.ligne("Ou un navigateur qui n'envoie pas les cookie", avant);
+        assertTrue(l, l.contains("AUTRE piste"));
+        assertEquals(Suite.Genre.ALTERNATIVE, Suite.genre("ou alors une messagerie chiffrée", avant));
+        assertEquals(Suite.Genre.AUCUNE, Suite.genre("Où je peux le trouver", avant));       // « où »
+        assertEquals(Suite.Genre.AUCUNE, Suite.genre("ou tu préfères Firefox ?", avant));    // question
+        assertEquals(Suite.Genre.AUCUNE, Suite.genre("Ouais c'est clair", avant));
+    }
 }
