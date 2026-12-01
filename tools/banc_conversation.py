@@ -204,7 +204,9 @@ def main():
             summary = alerte + "\n\n" + summary
             print(alerte, file=sys.stderr)
     lines.insert(1, summary + "\n")
-    base = os.path.join(OUT_DIR, f"{stamp}-{a.engine}" + ("-court" if a.court else ""))
+    # --only dans le nom : deux bancs ciblés dans la même minute s'écrasaient (2026-12-01).
+    base = os.path.join(OUT_DIR, f"{stamp}-{a.engine}" + ("-court" if a.court else "")
+                        + (f"-{a.only}" if a.only else ""))
     with open(base + ".md", "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines))
     with open(base + ".json", "w", encoding="utf-8") as fh:
