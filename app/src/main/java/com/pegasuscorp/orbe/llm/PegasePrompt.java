@@ -262,6 +262,12 @@ public final class PegasePrompt {
         return out;
     }
 
+    /** Petit mot à majuscule collé à la fin du mot d'avant (« VeuxTu », « dacJe »). */
+    static final java.util.regex.Pattern MOT_COLLE = java.util.regex.Pattern.compile(
+            "(?<=[a-zàâäéèêëïîôùûüç])(?=(?:Tu|Je|Il|Elle|On|Nous|Vous|Ils|Elles|Et|Mais|Ou|Donc|Le|La|Les"
+                    + "|Un|Une|Ça|Ce|Si|Oui|Non|Alors|Ah|Oh|Bon|Bref|Merci|En|Au|Pour|Avec|Sans)(?!\\p{L})"
+                    + "|[CJLDMTSN]['’])");
+
     /** Corrige les mots collés fréquents (LLM) pour une meilleure prononciation. */
     public static String fixFrenchOralSpacing(String text) {
         if (text == null || text.isEmpty()) return "";
@@ -348,8 +354,10 @@ public final class PegasePrompt {
         out = out.replaceAll("(?<=\\p{L})\\.(?=[\\p{L}(«\"])", ". ");
         // Espace parasite avant un point final (« tout de suite . »), sauf points de suspension.
         out = out.replaceAll("(?<=[\\p{L}\\d)»])[ \\t]+\\.(?![.\\d])", ".");
-        // Espace avant une majuscule collée (VeuxTu → Veux Tu) en secours
-        out = out.replaceAll("([a-zàâäéèêëïîôùûüç])([A-ZÀÂÄÉÈÊËÏÎÔÙÛÜÇ])", "$1 $2");
+        // Espace avant un petit mot collé (VeuxTu → Veux Tu, « appliTu bloques ») en secours.
+        // Seulement les pronoms / mots de liaison : sinon LoRA, GitHub, iPhone, PyTorch étaient
+        // cassés en « Lo RA », « Git Hub »… (banc PC 2026-12-01).
+        out = MOT_COLLE.matcher(out).replaceAll(" ");
         return out;
     }
 

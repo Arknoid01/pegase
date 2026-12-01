@@ -62,4 +62,18 @@ public class PegasePromptTechnicalNamesTest {
         assertEquals("bilan ok", PegasePrompt.sanitizeForDisplay("bilan ok 😀"));
         assertEquals("cyan", PegasePrompt.sanitizeForDisplay("cyan ✨"));
     }
+
+    /** Banc PC 2026-12-01 : « le LoRA ou le QLoRA » affiché « le Lo RA ou le QLo RA ». */
+    @Test
+    public void display_keepsCamelCaseNames() {
+        String s = "Essaie LoRA ou QLoRA avec PyTorch, depuis GitHub ou ton iPhone, pas YouTube.";
+        assertEquals(s, PegasePrompt.sanitizeForDisplay(s));
+    }
+
+    @Test
+    public void display_stillSplitsGluedSmallWords() {
+        String out = PegasePrompt.sanitizeForDisplay("VeuxTu venir ? D'accord, ouiJe viens.");
+        assertTrue(out, out.contains("Veux-Tu"));
+        assertTrue(out, out.contains("oui Je"));
+    }
 }

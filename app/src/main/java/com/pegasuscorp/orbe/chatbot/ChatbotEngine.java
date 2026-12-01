@@ -418,6 +418,10 @@ public final class ChatbotEngine {
             // Entrée liée à un proche / un animal : seulement s'il est cité (journal 2026-11-30 :
             // « c'est une tour, mon but c'est de l'améliorer » → banque du chien à 0,81).
             if (lieeAUnProche(e) && Collections.disjoint(entIds, e.entites)) anchored = false;
+            // Entrée qui parle d'Orbe lui-même (« je veux t'améliorer ») : seulement si le message
+            // s'adresse à lui (journal 2026-11-30 : « ma tour… l'améliorer » → pegase_ameliorer 0,70).
+            if (e.entites.contains(ID_ORBE) && Collections.disjoint(entIds, e.entites)
+                    && !S_ADRESSE_A_ORBE.matcher(key).find()) anchored = false;
             if (anchored) hits.put(i, best[i]);
         }
         if (hits.isEmpty()) hits.put(order[0], 0f);
@@ -501,6 +505,13 @@ public final class ChatbotEngine {
      * Entrée liée à une personne ou un animal des fiches. Pas les projets ni les lieux : leurs entrées
      * servent aussi à des phrases générales (« encouragement », « trop de projets » : banc de parité).
      */
+    /** Fiche d'Orbe lui-même (l'assistant). */
+    static final String ID_ORBE = "orbe";
+    /** Le message s'adresse à Orbe : tu, te, t', toi (y compris « t'progresses »). */
+    static final java.util.regex.Pattern S_ADRESSE_A_ORBE = java.util.regex.Pattern.compile(
+            "(?<![\\p{L}-])(?:tu|te|toi|t(?=['’]))(?![\\p{L}])", java.util.regex.Pattern.UNICODE_CASE
+                    | java.util.regex.Pattern.CASE_INSENSITIVE);
+
     private boolean lieeAUnProche(Entry e) {
         if (e.entites.isEmpty()) return false;
         for (Fiches.Entite f : fiches.entites) {

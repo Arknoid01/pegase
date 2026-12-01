@@ -194,6 +194,15 @@ def main():
     summary = (f"**{n_ok}/{n_tours} tours sans défaut** · réponses finissant par une question : "
                f"{questions}/{n_tours} · longueur moyenne {sum(mots) / max(1, len(mots)):.0f} mots "
                f"(max {max(mots, default=0)}) · temps moyen {sum(temps) / max(1, len(temps)):.1f} s")
+    # Banc « pc » servi par le repli du téléphone (Tailscale coupé le 2026-12-01 : 57/57 en
+    # E2B sans que rien ne le dise) : le résumé l'annonce en tête.
+    if a.engine == "pc":
+        repli = [r for r in rows if "PC" not in str(r.get("engine", ""))]
+        if repli:
+            alerte = (f"⚠ **{len(repli)}/{len(rows)} tours servis par le repli du téléphone, pas par le PC** "
+                      "(Tailscale du téléphone ? pont ? Ollama ?) : chiffres du PC non valables.")
+            summary = alerte + "\n\n" + summary
+            print(alerte, file=sys.stderr)
     lines.insert(1, summary + "\n")
     base = os.path.join(OUT_DIR, f"{stamp}-{a.engine}" + ("-court" if a.court else ""))
     with open(base + ".md", "w", encoding="utf-8") as fh:

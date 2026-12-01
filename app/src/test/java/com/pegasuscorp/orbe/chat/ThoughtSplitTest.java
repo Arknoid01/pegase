@@ -44,4 +44,14 @@ public class ThoughtSplitTest {
         assertEquals("", s.thought);
         assertTrue(s.answer.startsWith("xxx"));
     }
+
+    @Test public void baliseMalFermee_puisLigne_penseeSeparee() {
+        ThoughtSplit s = ThoughtSplit.of("<pensée>Il taquine Leclerc, je reste dans le ton complice ?>\n"
+                + "Leclerc a un talent de dingue, mais la Ferrari lui complique la vie.", true);
+        assertEquals("Il taquine Leclerc, je reste dans le ton complice ?", s.thought);
+        assertEquals("Leclerc a un talent de dingue, mais la Ferrari lui complique la vie.", s.answer);
+        ThoughtSplit p = ThoughtSplit.of("<pensée>Il est crevé.</pens\nRepose-toi.", true);
+        assertEquals("Il est crevé.", p.thought);
+        assertEquals("Repose-toi.", p.answer);
+    }
 }

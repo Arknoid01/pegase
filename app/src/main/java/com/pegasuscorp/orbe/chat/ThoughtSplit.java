@@ -13,6 +13,10 @@ public final class ThoughtSplit {
     private static final String[] OPEN = {"<pensée>", "<pensee>", "<Pensée>"};
     private static final String[] CLOSE = {"</pensée>", "</pensee>", "</Pensée>"};
 
+    /** Reste de balise fermante ratée en fin de ligne (« > », « </pens », « </> »). */
+    private static final java.util.regex.Pattern FERMETURE_RATEE =
+            java.util.regex.Pattern.compile("\\s*(?:</?\\p{L}*>?|>)\\s*$");
+
     public final String thought;
     public final String answer;
     /** Vrai tant que la pensée est en cours d'écriture (réponse pas encore commencée). */
@@ -46,6 +50,13 @@ public final class ThoughtSplit {
             if (i >= 0 && (close < 0 || i < close)) { close = i; closeLen = c.length(); }
         }
         if (close < 0) {
+            // Balise mal refermée puis retour à la ligne (banc 2026-12-01 : « …le ton complice ?>\n
+            // Leclerc a un talent… ») : la 1re ligne est la pensée, la suite la réponse.
+            int nl = rest.indexOf('\n');
+            if (fin && nl > 0 && nl <= maxThoughtChars && !rest.substring(nl).trim().isEmpty()) {
+                String pensee = FERMETURE_RATEE.matcher(rest.substring(0, nl)).replaceFirst("").trim();
+                return new ThoughtSplit(pensee, rest.substring(nl).trim(), false);
+            }
             if (fin || rest.length() > maxThoughtChars) {
                 return new ThoughtSplit("", rest.trim(), false);   // jamais refermée : tout est réponse
             }
