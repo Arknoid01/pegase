@@ -76,4 +76,13 @@ public class PegasePromptTechnicalNamesTest {
         assertTrue(out, out.contains("Veux-Tu"));
         assertTrue(out, out.contains("oui Je"));
     }
+
+    /** 2026-12-01 : « arknoid01. github. io », « Node. js » à l'affichage. */
+    @Test
+    public void display_keepsDottedNames() {
+        String s = "Va sur exemple.github.io ou lis index.html avec Node.js.";
+        assertEquals(s, PegasePrompt.sanitizeForDisplay(s));
+        String out = PegasePrompt.sanitizeForDisplay("C'est fini.Puis on voit.");
+        assertTrue(out, out.contains("fini. Puis"));
+    }
 }

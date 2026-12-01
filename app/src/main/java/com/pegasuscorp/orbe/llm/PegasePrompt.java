@@ -346,12 +346,15 @@ public final class PegasePrompt {
         // Nombres composés FR collés (LLM / Wikipedia sans traits d'union)
         out = fixFrenchCompoundNumbers(out);
         // Ponctuation collée — ne pas casser les décimales FR (6,545)
-        out = out.replaceAll("([.!?;:])(?=[A-Za-zÀ-ÖØ-öø-ÿ])", "$1 ");
+        // Point : seulement devant une majuscule (« Fin.Puis ») ; « github.io », « Node.js »,
+        // « index.html » restent collés (vérifié 2026-12-01 : « arknoid01. github. io »).
+        out = out.replaceAll("([!?;:])(?=[A-Za-zÀ-ÖØ-öø-ÿ])", "$1 ");
+        out = out.replaceAll("\\.(?=[A-ZÀ-ÖØ-Þ])", ". ");
         out = out.replaceAll("(\\d),\\s+(\\d)", "$1,$2");
         out = out.replaceAll(",(?!\\d)(?=\\S)", ", ");
         // Point collé entre deux mots seulement : « 1.9.5 », « 3.5 », « ... » restent intacts
         // (avant : « 1. 9. 5 », « . . . » à l'affichage, banc multi-tours 2026-11-29).
-        out = out.replaceAll("(?<=\\p{L})\\.(?=[\\p{L}(«\"])", ". ");
+        out = out.replaceAll("(?<=\\p{L})\\.(?=[\\p{Lu}(«\"])", ". ");
         // Espace parasite avant un point final (« tout de suite . »), sauf points de suspension.
         out = out.replaceAll("(?<=[\\p{L}\\d)»])[ \\t]+\\.(?![.\\d])", ".");
         // Espace avant un petit mot collé (VeuxTu → Veux Tu, « appliTu bloques ») en secours.
