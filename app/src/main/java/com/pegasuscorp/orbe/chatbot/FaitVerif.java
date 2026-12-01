@@ -150,6 +150,7 @@ public final class FaitVerif {
         if (!raison.startsWith("mot absent") && !raison.equals("trop long")) return null;
         // Il parle de lui ou d'un proche (« je préfère », « mon voisin ») : pas « Toujours pas de neige ».
         if (!CandidatFilter.PREMIERE_PERSONNE.matcher(fold(phrase)).find()) return null;
+        if (SANS_CONTEXTE.matcher(fold(phrase).trim()).find()) return null;
         String p = phrase.trim().replaceAll("[«»\"]", "");
         if (p.split("\\s+").length > 30) return null;
         if (!p.matches("(?s).*[.!…]$")) p = p + ".";
@@ -196,13 +197,28 @@ public final class FaitVerif {
             String w = m.group();
             boolean maj = Character.isUpperCase(w.codePointAt(0));
             String fw = fold(w);
-            if (maj && !debut && fw.length() >= 3 && !fw.equals(pf) && !MOTS_VIDES.contains(fw)) {
+            if (maj && !debut && fw.length() >= 3 && !fw.equals(pf) && !MOTS_VIDES.contains(fw)
+                    && !PAS_UN_PRENOM.contains(fw)) {
                 return "nouveau:" + w;
             }
             debut = false;
         }
         return "moi";
     }
+
+    /** Mots à majuscule qui ne sont pas des personnes (carnet réel 2026-12-01 : « nouveau:Noël »). */
+    static final Set<String> PAS_UN_PRENOM = new HashSet<>(Arrays.asList(("noel paques toussaint halloween "
+            + "pentecote ascension nouvel saint sainte reveillon lundi mardi mercredi jeudi vendredi samedi "
+            + "dimanche janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre "
+            + "dieu internet").split(" ")));
+
+    /**
+     * Phrase qui ne tient pas seule (réponse à Orbe, sujet pronom) : « Oui 🤣 il va faire tourner
+     * un modèle » — le « il » (le PC) est perdu une fois citée dans le carnet (carnet réel 2026-12-01).
+     */
+    static final Pattern SANS_CONTEXTE = Pattern.compile(
+            "^\\W*(oui|non|ouais|ouep|nan|ok|okay|ah|oh|bah|ben|bof|exact|exactement|carrement|grave|pareil"
+                    + "|d'accord|moi aussi|moi non plus|il|elle|ils|elles|ca|cela|ce|c'est|celui|celle|lui)(?![a-z])");
 
     /** Verbes à valeur unique : un nouveau fait du même verbe remplace l'ancien. */
     static final Pattern VERBE_UNIQUE = Pattern.compile(

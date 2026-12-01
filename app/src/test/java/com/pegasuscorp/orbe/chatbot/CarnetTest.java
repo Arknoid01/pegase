@@ -254,4 +254,22 @@ public class CarnetTest {
         assertNull(FaitVerif.repli(null, "Je préfère le café sans sucre.", "Max"));
         assertNull(FaitVerif.repli("mot absent : persistance", "Toujours pas de neige c'est fous ça", "Max"));
     }
+
+    /** Carnet réel 2026-12-01 : « nouveau:Noël », citation « Oui 🤣 il va… » sans contexte. */
+    @Test
+    public void feteNonPrenom_etCitationSansContexte() throws Exception {
+        Fiches f = new Fiches(new org.json.JSONObject("{\"moi\":{\"prenom\":\"Max\"},\"entites\":[]}"));
+        assertEquals("moi", FaitVerif.range("Max pense arrêter après son dernier Noël.",
+                "Normalement c'est mon dernier Noël à la boutique, je pense arrêter après", "Max", f));
+        assertNull(FaitVerif.repli("mot absent : modèle", "Oui 🤣 il va faire tourner un modèle, un 9b j'aimerais bien", "Max"));
+        assertNull(FaitVerif.repli("mot absent : x", "Elle va avoir 5 mois, ce qui est bien pour moi", "Max"));
+        assertNotNull(FaitVerif.repli("mot absent : goût", "Je préfère le café sans sucre.", "Max"));
+    }
+
+    @Test
+    public void resumeDuJour_parLeCode() {
+        Carnet.Jour j = new Carnet.Jour("2026-11-30", "", java.util.Arrays.asList("Rex", "la F1"));
+        assertEquals("On a parlé de Rex, la F1.", FaitExtracteur.resumeParLeCode(j));
+        assertFalse(FaitExtracteur.resumeParLeCode(new Carnet.Jour("2026-11-30", "", null)).isEmpty());
+    }
 }

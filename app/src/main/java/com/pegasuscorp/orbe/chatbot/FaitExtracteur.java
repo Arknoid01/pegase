@@ -13,8 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Passe d'extraction du carnet (écran éteint, en charge — voir {@link CarnetWorker}) :
@@ -165,17 +163,11 @@ public final class FaitExtracteur {
             // Aujourd'hui : seulement la nuit (après 22 h), la journée n'est pas finie.
             if (j.date.equals(today) && java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) < 22) continue;
             try {
-                String prenom = prenom(ctx, fiches);
-                String brut = appel(ctx, promptResume(prenom, j), 80);
-                String res = FaitVerif.nettoie(brut);
-                String raison = verifieNomsNombres(res, String.join(" ", j.sujets) + " " + String.join(" ", j.phrases), prenom, fiches);
-                if (raison != null) {
-                    // Repli sûr : la liste des sujets, écrite par le code.
-                    res = resumeParLeCode(j);
-                    Log.i(TAG, "résumé du " + j.date + " rejeté (" + raison + "), repli sur les sujets");
-                }
+                // Écrit par le code : le modèle mêlait les noms du jour (carnet réel 2026-11-30 :
+                // « la guérison de Rex… la jeune chienne » pour la chatte qui venait d'arriver).
+                String res = resumeParLeCode(j);
                 j.resume = res;
-                Log.i(TAG, "JOUR " + new JSONObject().put("date", j.date).put("resume", res).put("brut", brut));
+                Log.i(TAG, "JOUR " + new JSONObject().put("date", j.date).put("resume", res));
             } catch (Exception e) {
                 Log.w(TAG, "résumé du jour : " + e.getMessage());
                 return;
@@ -183,48 +175,10 @@ public final class FaitExtracteur {
         }
     }
 
-    static String promptResume(String prenom, Carnet.Jour j) {
-        StringBuilder sb = new StringBuilder("Sujets de la discussion du ").append(j.date).append(" avec ")
-                .append(prenom).append(" : ").append(String.join(", ", j.sujets)).append(".\n");
-        if (!j.phrases.isEmpty()) {
-            sb.append("Quelques phrases de ").append(prenom).append(" ce jour-là :\n");
-            for (String p : j.phrases) sb.append("- ").append(p).append('\n');
-        }
-        sb.append("Écris UNE phrase de résumé de cette journée, à la 3e personne, sans rien ajouter ")
-                .append("qui ne soit pas écrit ci-dessus.");
-        return sb.toString();
-    }
-
     static String resumeParLeCode(Carnet.Jour j) {
-        if (j.sujets.isEmpty()) return "";
+        // Jamais vide : un jour sans résumé relancerait une passe à chaque branchement.
+        if (j.sujets.isEmpty()) return "On a discuté, sans sujet particulier.";
         return "On a parlé de " + String.join(", ", j.sujets) + ".";
-    }
-
-    private static final Pattern NOMBRE = Pattern.compile("\\d+");
-    private static final Pattern MOT = Pattern.compile("[\\p{L}][\\p{L}-]*|[.!?]");
-
-    /** Résumé : seulement les noms propres et nombres (pas les mots pleins, il reformule). */
-    static String verifieNomsNombres(String texte, String source, String prenom, Fiches fiches) {
-        if (texte == null || texte.isEmpty()) return "vide";
-        if (texte.split("\\s+").length > 40) return "trop long";
-        String fs = FaitVerif.fold(source + " " + (prenom == null ? "" : prenom));
-        if (fiches != null) for (Fiches.Entite e : fiches.entites) fs += " " + FaitVerif.fold(e.nom);
-        Matcher n = NOMBRE.matcher(texte);
-        while (n.find()) if (!fs.contains(n.group())) return "nombre absent : " + n.group();
-        // Nom propre = mot à majuscule qui n'ouvre pas une phrase.
-        Matcher m = MOT.matcher(texte);
-        boolean debut = true;
-        while (m.find()) {
-            String g = m.group();
-            if (g.matches("[.!?]")) { debut = true; continue; }
-            boolean maj = Character.isUpperCase(g.codePointAt(0));
-            if (maj && !debut) {
-                String w = FaitVerif.fold(g);
-                if (!fs.matches("(?s).*(^|[^a-z])" + Pattern.quote(w) + "([^a-z]|$).*")) return "nom absent : " + g;
-            }
-            debut = false;
-        }
-        return null;
     }
 
     private static String prenom(Context ctx, Fiches fiches) {
