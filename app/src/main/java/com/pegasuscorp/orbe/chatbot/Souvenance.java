@@ -30,12 +30,23 @@ public final class Souvenance {
         /** Idée à reformuler (tournée vers lui : « Tu m'as dit que ta sœur… »). */
         public final String idee;
         public final float score;
+        /**
+         * Phrase servie si la reformulation du modèle est rejetée : ses mots exacts entre guillemets
+         * (« Tu m'as dit tout à l'heure : « Prune elle s'appelle… » »). Une citation garde ses fautes
+         * sans gêner ; « Tu m'as dit que aujourd'hui on n'ai allez voir… » se lisait mal (banc 30/11).
+         */
+        public final String repli;
 
         Trouve(String source, String origine, String idee, float score) {
+            this(source, origine, idee, score, idee);
+        }
+
+        Trouve(String source, String origine, String idee, float score, String repli) {
             this.source = source;
             this.origine = origine;
             this.idee = idee;
             this.score = score;
+            this.repli = repli != null ? repli : idee;
         }
 
         /** Décision « moyenne » à une idée : passe par la reformulation de la banque. */
@@ -172,7 +183,8 @@ public final class Souvenance {
                     float sc = score(q, nomsQ, marqueur, phrase, veutNom);
                     if (sc > 0 && (best == null || sc > best.score)) {
                         String utile = depuisClauseUtile(phrase, q, nomsQ);
-                        best = new Trouve("fil", utile, "Tu m'as dit tout à l'heure " + queDe(deuxieme(utile)), sc);
+                        best = new Trouve("fil", utile, "Tu m'as dit tout à l'heure " + queDe(deuxieme(utile)), sc,
+                                "Tu m'as dit tout à l'heure : " + citation(utile));
                     }
                 }
             }
@@ -188,7 +200,8 @@ public final class Souvenance {
                     String quand = fa.date == null || fa.date.isEmpty() || fa.date.equals(jourCourant)
                             ? "tout à l'heure" : "le " + dateCourte(fa.date);
                     String corps = src != null ? deuxieme(src) : troisiemeVersDeuxieme(fa.texte, prenom);
-                    best = new Trouve("carnet", txt, "Tu m'as dit " + quand + " " + queDe(corps), sc);
+                    best = new Trouve("carnet", txt, "Tu m'as dit " + quand + " " + queDe(corps), sc,
+                            src != null ? "Tu m'as dit " + quand + " : " + citation(src) : null);
                 }
             }
         }
@@ -251,6 +264,14 @@ public final class Souvenance {
             "Je ne sais pas : tu ne m'en as jamais parlé, il me semble.",
             "Aucun souvenir de ça, tu ne m'as pas dit. Tu me le dis ?",
     };
+
+    /** « « Prune elle s'appelle, on la récupère la semaine prochaine ». » (majuscule, sans point final). */
+    static String citation(String phrase) {
+        String p = phrase.trim().replaceAll("[.!…\\s]+$", "").replaceAll("\\s*,\\s*", ", ");
+        if (p.isEmpty()) return "« »";
+        p = Character.toUpperCase(p.charAt(0)) + p.substring(1);
+        return "« " + p + " ».";
+    }
 
     /**
      * Sans les propositions de tête qui ne parlent pas du sujet (« Bas pas grand-chose, aujourd'hui on

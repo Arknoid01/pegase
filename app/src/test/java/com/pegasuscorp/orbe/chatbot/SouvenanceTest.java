@@ -153,4 +153,18 @@ public class SouvenanceTest {
         assertFalse(Souvenance.reformulationFidele("Un chat, c'est toujours une belle aventure !",
                 t.idee, "Tu as quelque chose sur mon chat ?"));
     }
+
+    /** Repli quand la reformulation est rejetée : ses mots exacts, cités (banc local 2026-11-30). */
+    @Test
+    public void repliCite() {
+        String dit = "Bas pas grands chose, aujourd'hui on n'ai allez voir le chat que l'ont vient d'adopter,"
+                + "Prune elle s'appelle, normalement on la récupère la semaine prochaine";
+        Souvenance.Trouve t = Souvenance.cherche("Tu as quelque chose sur mon chat ?", Arrays.asList(dit),
+                null, null, "Max", "2026-11-30");
+        assertNotNull(t);
+        assertTrue(t.repli, t.repli.startsWith("Tu m'as dit tout à l'heure : « Aujourd'hui on n'ai allez voir"));
+        assertTrue(t.repli, t.repli.endsWith("la semaine prochaine »."));
+        assertTrue(t.repli, t.repli.contains("d'adopter, Prune"));
+        assertEquals("« Salut ».", Souvenance.citation("salut !"));
+    }
 }

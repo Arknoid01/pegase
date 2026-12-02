@@ -539,7 +539,15 @@ public final class LocalServerChatBackend implements ChatBackend {
         }
         if (task) u.append(ChatbotVoice.taskPrompt());
         u.append(com.pegasuscorp.orbe.chatbot.Adresse.ligneGenre(citees));   // « Rex : un mâle (dis « il ») »
-        if (!reformulate) u.append(Fond.ligne(user));   // comparaison / alternatives : sur le fond
+        if (!reformulate) {
+            u.append(Fond.ligne(user));   // comparaison / alternatives / apprendre : sur le fond
+            // Sens lu de travers par le petit modèle (litote, énigme, blague, « en ») : dit en clair.
+            String sens = Sens.lignes(user, precedentUser, userTurnsBefore(history, user));
+            if (!sens.isEmpty()) {
+                Log.i(TAG, "sens précisé au modèle : " + clip(sens.trim()));
+                u.append(sens);
+            }
+        }
         if (reproche) u.append(Premisses.ligneReproche(precedentUser));
         if (premisse != null) u.append(premisse);
         if (ligneSuite != null) u.append(ligneSuite);
@@ -737,15 +745,15 @@ public final class LocalServerChatBackend implements ChatBackend {
                 if (ChatbotVoice.addedEssentials(out, provided.toString())) {
                     Log.i(TAG, "chatbot : fait ajouté par l'E2B, idée servie telle quelle");
                     benchGuard = true;
-                    out = cb.ideas.get(0);
+                    out = souvenance != null ? souvenance.repli : cb.ideas.get(0);
                 }
             }
             // Réponse de mémoire : le souvenir doit rester (ni démenti ni perdu), sinon la phrase du code.
             if (reformulate && !benchGuard && cb.source != null && cb.source.startsWith("memoire:")
                     && !com.pegasuscorp.orbe.chatbot.Souvenance.reformulationFidele(out, cb.ideas.get(0), user)) {
-                Log.i(TAG, "souvenance : reformulation infidèle, idée servie telle quelle");
+                Log.i(TAG, "souvenance : reformulation infidèle, ses mots cités");
                 benchGuard = true;
-                out = cb.ideas.get(0);
+                out = souvenance != null ? souvenance.repli : cb.ideas.get(0);
             }
             bot.rememberSpoken(out);
         }

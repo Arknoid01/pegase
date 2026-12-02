@@ -28,7 +28,17 @@ public final class Fond {
             "(^|[^a-z])(comment (le |la |les |l')?(rendre|ameliorer|optimiser|reduire|augmenter|accelerer|alleger|corriger|regler)"
                     + "|des pistes|quelles pistes|des leviers|quels leviers)([^a-z]|$)");
 
-    public enum Genre { AUCUN, COMPARE, ALTERNATIVE, COMMENT }
+    /**
+     * Il veut apprendre (« que peux-tu me dire sur les trous noirs ? ») : banc 2026-12-01, les deux
+     * modèles restaient vagues (« le truc le plus vénère de l'univers »).
+     */
+    static final Pattern APPRENDRE = Pattern.compile(
+            "(^|[^a-z])((que|qu'est-ce que) (peux|peut|sais|sait|pourrais)[- ]tu (me )?(dire|raconter|apprendre) (sur|de|a propos)"
+                    + "|parle[- ]moi (de|des|du|d')|explique[- ]moi|comment (ca )?(marche|fonctionne)"
+                    + "|qu'est-ce qu'(un|une) |c'est quoi (un|une|les|le|la|l') ?[a-z]{3,}"
+                    + "|tu (en )?sais quoi sur|tu connais quoi sur)([^a-z]|$)");
+
+    public enum Genre { AUCUN, COMPARE, ALTERNATIVE, COMMENT, APPRENDRE }
 
     public static Genre genre(String message) {
         if (message == null) return Genre.AUCUN;
@@ -36,6 +46,7 @@ public final class Fond {
         if (ALTERNATIVE.matcher(f).find()) return Genre.ALTERNATIVE;
         if (COMPARE.matcher(f).find()) return Genre.COMPARE;
         if (COMMENT.matcher(f).find()) return Genre.COMMENT;
+        if (APPRENDRE.matcher(f).find()) return Genre.APPRENDRE;
         return Genre.AUCUN;
     }
 
@@ -54,6 +65,10 @@ public final class Fond {
                 return "[Il demande comment faire : donne 2 ou 3 pistes concrètes et justes (des techniques ou "
                         + "des réglages par leur nom), une phrase sur chacune. Pas de généralité du genre « ça "
                         + "demande de la patience ».]\n";
+            case APPRENDRE:
+                return "[Il veut apprendre : donne 2 ou 3 faits précis et vrais (chiffres, noms, découvertes, "
+                        + "dates), simplement, comme à un ami curieux. Pas d'image vague ni de formule creuse. "
+                        + "Si tu n'es pas sûr d'un chiffre, ne l'invente pas.]\n";
             default:
                 return "";
         }

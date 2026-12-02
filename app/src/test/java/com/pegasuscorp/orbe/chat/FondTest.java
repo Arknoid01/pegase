@@ -27,6 +27,14 @@ public class FondTest {
     }
 
     @Test
+    public void apprendre() {
+        assertEquals(Fond.Genre.APPRENDRE, Fond.genre("Que peut tu me dire sur les trous noirs ?"));
+        assertEquals(Fond.Genre.APPRENDRE, Fond.genre("Parle-moi des volcans"));
+        assertEquals(Fond.Genre.APPRENDRE, Fond.genre("c'est quoi un pulsar ?"));
+        assertEquals(Fond.Genre.AUCUN, Fond.genre("c'est quoi mon film préféré déjà ?"));
+    }
+
+    @Test
     public void rien() {
         assertEquals(Fond.Genre.AUCUN, Fond.genre("rex a encore fait des siennes"));
         assertEquals(Fond.Genre.AUCUN, Fond.genre("je suis vraiment crevé ce soir x)"));
