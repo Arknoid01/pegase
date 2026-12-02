@@ -715,7 +715,13 @@ public final class LocalLlmServer {
 
     static boolean estEchecServeur(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
-            if (String.valueOf(t.getMessage()).matches("(?s)(llama-server )?HTTP 5\\d\\d.*")) return true;
+            String m = String.valueOf(t.getMessage());
+            if (m.matches("(?s)(llama-server )?HTTP 5\\d\\d.*")) return true;
+            // Connexion acceptée puis fermée sans réponse (pont ou Ollama tombé en route) : essai
+            // du 2026-12-02 avec un faux pont, « unexpected end of stream » finissait en erreur.
+            if (t instanceof java.io.EOFException || t instanceof java.net.ProtocolException
+                    || m.contains("unexpected end of stream") || m.contains("Connection reset")
+                    || m.contains("Broken pipe")) return true;
         }
         return false;
     }

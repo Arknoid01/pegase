@@ -32,6 +32,10 @@ public class ReplilocalTest {
         assertTrue(LocalLlmServer.estEchecServeur(new IllegalStateException("HTTP 502: {\"error\":\"ollama : x\"}")));
         assertFalse(LocalLlmServer.estEchecServeur(new IllegalStateException("HTTP 401: clé manquante")));
         assertFalse(LocalLlmServer.estEchecServeur(new java.net.SocketTimeoutException("Read timed out")));
+        assertTrue(LocalLlmServer.estEchecServeur(new java.io.IOException(
+                "unexpected end of stream on com.android.okhttp.Address@de1eb249")));
+        assertTrue(LocalLlmServer.estEchecServeur(new java.net.SocketException("Connection reset")));
+        assertTrue(LocalLlmServer.estEchecServeur(new java.io.EOFException()));
     }
 
     @Test
