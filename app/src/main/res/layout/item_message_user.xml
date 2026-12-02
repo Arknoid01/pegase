@@ -6,17 +6,17 @@
     android:orientation="horizontal"
     android:gravity="end"
     android:paddingStart="48dp"
-    android:paddingEnd="10dp"
-    android:layout_marginBottom="8dp">
+    android:paddingEnd="2dp"
+    android:layout_marginBottom="18dp">
 
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:background="@drawable/bubble_user"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp"
-        android:paddingTop="10dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="12dp"
         android:paddingBottom="10dp">
 
         <TextView
@@ -33,7 +33,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:textColor="@color/orbe_cyan_core"
+            android:textColor="@color/orbe_muted"
             android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

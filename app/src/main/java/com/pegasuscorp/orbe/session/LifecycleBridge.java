@@ -209,9 +209,14 @@ public final class LifecycleBridge {
         mainHandler.postDelayed(() -> {
             if (a.isFinishing() || a.isDestroyed()) return;
             if (a.hasWindowFocus()) return;
-            if (PegaseInterfaceState.isOpen()) return;
             if (com.pegasuscorp.orbe.NasaImagePreviewActivity.isShowing()) return;
             if (!android.provider.Settings.canDrawOverlays(a)) return;
+            // Discussion ouverte en arrière-plan : l'orbe texte revient aussi en partant de
+            // l'accueil (avant : rien → « l'orbe n'apparaît plus », 2026-12-02).
+            if (PegaseInterfaceState.isOpen()) {
+                FloatingOrbService.showTextOrb(a);
+                return;
+            }
             if (com.pegasuscorp.orbe.copilot.CopilotPrefs.isAlwaysOn(a)) {
                 FloatingOrbService.showCopilot(a);
             } else if (voiceRef != null && voiceRef.isConversationActive()

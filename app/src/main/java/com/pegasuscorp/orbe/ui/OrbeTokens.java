@@ -10,16 +10,16 @@ public final class OrbeTokens {
 
     private OrbeTokens() {}
 
-    /** Aligné sur orbe_window_bg / home. */
-    public static final String BG = "#0B0E14";
-    public static final String CARD = "#1A1A1A";
-    public static final String CARD_ACTIVE = "#1E2A2A";
+    /** Piste A « Orbe intégrée » (2026-12-02) : bleu nuit de l'accueil, turquoise. */
+    public static final String BG = "#0B1A20";
+    public static final String CARD = "#12262D";
+    public static final String CARD_ACTIVE = "#14434B";
     public static final String CYAN = "#35D0DD";
     public static final String CYAN_CORE = "#B8FBF6";
     public static final String CYAN_EDGE = "#0B7D8F";
     public static final String TEXT = "#FFFFFF";
-    public static final String MUTED = "#8A8A8A";
-    public static final String SEP = "#2A2A2A";
+    public static final String MUTED = "#8FB4BB";
+    public static final String SEP = "#1F3D45";
 
     public static final int COLOR_BG = Color.parseColor(BG);
     public static final int COLOR_CARD = Color.parseColor(CARD);
@@ -30,10 +30,10 @@ public final class OrbeTokens {
     public static final int COLOR_SEP = Color.parseColor(SEP);
 
     /** Bulle copilote / overlay. */
-    public static final String USER_BUBBLE = "#1E3A40";
-    public static final String CHIP_BG = "#152428";
-    public static final String CHIP_STROKE = "#2A4048";
-    public static final String INPUT_BG = "#121820";
+    public static final String USER_BUBBLE = "#14434B";
+    public static final String CHIP_BG = "#12262D";
+    public static final String CHIP_STROKE = "#1F3D45";
+    public static final String INPUT_BG = "#12262D";
     public static final String MUTED_TEXT = "#88FFFFFF";
 
     public static final int COLOR_USER_BUBBLE = Color.parseColor(USER_BUBBLE);

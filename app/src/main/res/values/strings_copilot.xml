@@ -2,11 +2,11 @@
 <resources>
     <!-- Bulle copilote -->
     <string name="copilot_title">Pégase</string>
-    <string name="copilot_welcome">Je suis là — pose-moi une question ou capture l\'écran.</string>
+    <string name="copilot_welcome">Je suis là. Une question sur ce que tu regardes ?</string>
     <string name="copilot_hint_message">Message…</string>
-    <string name="copilot_action_screen">📷 Écran</string>
-    <string name="copilot_action_remember">💾 Retenir</string>
-    <string name="copilot_action_open_pegase">↗ Pégase</string>
+    <string name="copilot_action_screen">Lire l’écran</string>
+    <string name="copilot_action_remember">Retenir ça</string>
+    <string name="copilot_action_open_pegase">Ouvrir Pégase</string>
     <string name="copilot_confirm_yes">Oui</string>
     <string name="copilot_confirm_no">Non</string>
     <string name="copilot_status_thinking">Pégase réfléchit…</string>

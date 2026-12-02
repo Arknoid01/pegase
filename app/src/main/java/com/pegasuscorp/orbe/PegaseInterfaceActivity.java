@@ -106,16 +106,32 @@ public class PegaseInterfaceActivity extends AppCompatActivity implements Pegase
         root.setBackgroundColor(Color.parseColor(IfaceUi.C_BG));
         root.setPadding(pad, pad, pad, pad);
 
+        // En-tête piste A (2026-12-02) : petite orbe, « Pégase », où il réfléchit (PC / téléphone).
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(4), dp(4), 0, dp(10));
         root.addView(header, IfaceUi.matchWrap());
+
+        View miniOrb = new View(this);
+        miniOrb.setBackgroundResource(R.drawable.orbe_mini);
+        miniOrb.setElevation(dp(6));
+        miniOrb.setOutlineSpotShadowColor(Color.parseColor("#3FD6E4"));
+        miniOrb.setOutlineAmbientShadowColor(Color.parseColor("#3FD6E4"));
+        LinearLayout.LayoutParams orbLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        orbLp.setMarginEnd(dp(12));
+        header.addView(miniOrb, orbLp);
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        header.addView(titleCol, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView title = new TextView(this);
         title.setText("Pégase");
-        title.setTextColor(Color.WHITE);
+        title.setTextColor(Color.parseColor("#E6F4F6"));
         title.setTextSize(20);
-        title.setTypeface(OrbeTokens.typeLight());
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setOnClickListener(v -> {
             if (subtitleView == null) return;
             PegaseSheets.haptic(v);
@@ -126,29 +142,26 @@ public class PegaseInterfaceActivity extends AppCompatActivity implements Pegase
                 applySubtitleCollapse();
             }
         });
-        header.addView(title, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleCol.addView(title);
 
         headerStatusDot = new TextView(this);
-        headerStatusDot.setTextSize(14);
-        headerStatusDot.setPadding(0, 0, dp(10), 0);
+        headerStatusDot.setTextSize(12);
+        headerStatusDot.setTextColor(Color.parseColor(IfaceUi.C_MUTED));
+        headerStatusDot.setCompoundDrawablePadding(dp(6));
+        headerStatusDot.setGravity(Gravity.CENTER_VERTICAL);
+        headerStatusDot.setText("…");
         headerStatusDot.setOnClickListener(v -> {
             PegaseSheets.haptic(v);
-            updateHeaderStatus();
-            boolean online = Boolean.TRUE.equals(lastHeaderOnline);
-            Toast.makeText(this, online
-                            ? "LLM prêt"
-                            : "LLM hors ligne — ouvre ⚙️ pour les clés API / modèle local",
-                    Toast.LENGTH_SHORT).show();
+            expliquerMoteur();
         });
-        header.addView(headerStatusDot);
+        titleCol.addView(headerStatusDot);
 
-        Button settingsBtn = IfaceUi.makeIconButton(this, "⚙️");
+        android.widget.ImageButton settingsBtn = iconeRonde(R.drawable.ic_ui_settings, "Réglages");
         settingsBtn.setOnClickListener(v -> {
             PegaseSheets.haptic(v);
             startActivity(new Intent(this, ApiSettingsActivity.class));
         });
-        header.addView(settingsBtn);
+        header.addView(settingsBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         TextView subtitle = new TextView(this);
         subtitleView = subtitle;
@@ -165,18 +178,17 @@ public class PegaseInterfaceActivity extends AppCompatActivity implements Pegase
         });
         root.addView(subtitle);
 
+        // Onglets en bas (piste A), icônes au trait ; ajoutés après le ViewPager.
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabRow.setClipChildren(true);
-        tabRow.setClipToPadding(true);
-        tabRow.setPadding(0, dp(2), 0, dp(8));
-        root.addView(tabRow, IfaceUi.matchWrap());
+        tabRow.setGravity(Gravity.CENTER);
+        tabRow.setPadding(0, dp(8), 0, 0);
 
-        tabButtons[TAB_CONV] = makeTabButton(tabRow, "💬", TAB_CONV);
-        tabButtons[TAB_NOTEPAD] = makeTabButton(tabRow, "📝", TAB_NOTEPAD);
-        tabButtons[TAB_ORION] = makeTabButton(tabRow, "🖥️", TAB_ORION);
-        tabButtons[TAB_TOOLS] = makeTabButton(tabRow, "🔧", TAB_TOOLS);
-        tabButtons[TAB_FILES] = makeTabButton(tabRow, "📁", TAB_FILES);
+        tabButtons[TAB_CONV] = makeTabButton(tabRow, R.drawable.ic_ui_chat, "Discussion", TAB_CONV);
+        tabButtons[TAB_NOTEPAD] = makeTabButton(tabRow, R.drawable.ic_ui_note, "Notes", TAB_NOTEPAD);
+        tabButtons[TAB_ORION] = makeTabButton(tabRow, R.drawable.ic_ui_desk, "Bureau", TAB_ORION);
+        tabButtons[TAB_TOOLS] = makeTabButton(tabRow, R.drawable.ic_ui_tool, "Outils", TAB_TOOLS);
+        tabButtons[TAB_FILES] = makeTabButton(tabRow, R.drawable.ic_ui_folder, "Fichiers", TAB_FILES);
 
         viewPager = new ViewPager2(this);
         viewPager.setId(View.generateViewId());
@@ -191,6 +203,7 @@ public class PegaseInterfaceActivity extends AppCompatActivity implements Pegase
         });
         root.addView(viewPager, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(tabRow, IfaceUi.matchWrap());
 
         final boolean[] imeShown = {false};
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
@@ -361,34 +374,98 @@ public class PegaseInterfaceActivity extends AppCompatActivity implements Pegase
         }
     }
 
+    /** Dernière sonde du moteur (PC / téléphone / aucun) et son heure. */
+    private volatile com.pegasuscorp.orbe.llm.LocalLlmServer.Moteur moteurSonde;
+    private volatile long moteurSondeAt;
+    private volatile boolean sondeEnCours;
+    private static final long SONDE_MS = 20_000;
+
+    /**
+     * Ligne sous « Pégase » : où il réfléchit. Sonde du PC toutes les 20 s hors thread UI ; affichage
+     * à chaque tic. Point 5 (2026-12-02) : le repli local ne doit plus être silencieux.
+     */
     private void updateHeaderStatus() {
         if (headerStatusDot == null) return;
+        boolean local = com.pegasuscorp.orbe.llm.LocalLlmServer.isEnabled(this);
+        if (local && !sondeEnCours && System.currentTimeMillis() - moteurSondeAt > SONDE_MS) {
+            sondeEnCours = true;
+            final android.content.Context app = getApplicationContext();
+            new Thread(() -> {
+                try {
+                    moteurSonde = com.pegasuscorp.orbe.llm.LocalLlmServer.get(app).sonde();
+                } catch (Exception ignored) {
+                    moteurSonde = null;
+                } finally {
+                    moteurSondeAt = System.currentTimeMillis();
+                    sondeEnCours = false;
+                    subtitleHandler.post(this::updateHeaderStatus);
+                }
+            }, "sonde-moteur").start();
+        }
+        String texte;
+        String point;
         boolean online;
-        if (ModelStore.useLocalLlm(this)) {
-            online = LlmEngineManager.getInstance().getEngine().isModelLoaded();
-        } else {
+        if (!local) {
             online = com.pegasuscorp.orbe.chat.ApiKeyStore.hasGroqKey(this)
                     || com.pegasuscorp.orbe.chat.ApiKeyStore.hasGeminiKey(this)
-                    || !android.text.TextUtils.isEmpty(
-                            com.pegasuscorp.orbe.chat.ApiKeyStore.getOpenRouterKey(this))
-                    || !android.text.TextUtils.isEmpty(
-                            com.pegasuscorp.orbe.chat.ApiKeyStore.getCerebrasKey(this));
+                    || !android.text.TextUtils.isEmpty(com.pegasuscorp.orbe.chat.ApiKeyStore.getOpenRouterKey(this))
+                    || !android.text.TextUtils.isEmpty(com.pegasuscorp.orbe.chat.ApiKeyStore.getCerebrasKey(this));
+            texte = online ? "Dans le cloud" : "Hors ligne";
+            point = online ? "#5EE08F" : "#F07A6A";
+        } else if (moteurSonde == null) {
+            online = true;
+            texte = "Je regarde où réfléchir…";
+            point = "#6F959C";
+        } else {
+            switch (moteurSonde) {
+                case PC:
+                    online = true;
+                    texte = "Sur le PC · rapide";
+                    point = "#5EE08F";
+                    break;
+                case TELEPHONE:
+                    online = true;
+                    boolean pc = com.pegasuscorp.orbe.llm.LocalLlmServer.get(this).pcConfigure();
+                    texte = pc ? "Sur le téléphone · PC injoignable" : "Sur le téléphone";
+                    point = pc ? "#F2B35E" : "#3FD6E4";
+                    break;
+                default:
+                    online = false;
+                    texte = "Hors ligne";
+                    point = "#F07A6A";
+            }
         }
-        headerStatusDot.setText(online ? "🟢" : "🔴");
-        headerStatusDot.setContentDescription(online ? "LLM connecté" : "LLM hors ligne");
-        if (lastHeaderOnline != null && lastHeaderOnline != online) {
-            headerStatusDot.animate().cancel();
-            headerStatusDot.animate()
-                    .scaleX(1.3f).scaleY(1.3f)
-                    .setDuration(120)
-                    .withEndAction(() -> headerStatusDot.animate()
-                            .scaleX(1f).scaleY(1f)
-                            .setDuration(140)
-                            .start())
-                    .start();
-            PegaseSheets.haptic(headerStatusDot);
+        if (!texte.equals(String.valueOf(headerStatusDot.getText()))) {
+            GradientDrawable d = new GradientDrawable();
+            d.setShape(GradientDrawable.OVAL);
+            d.setColor(Color.parseColor(point));
+            d.setSize(dp(7), dp(7));
+            headerStatusDot.setCompoundDrawablesRelativeWithIntrinsicBounds(d, null, null, null);
+            headerStatusDot.setText(texte);
+            headerStatusDot.setContentDescription("Pégase réfléchit : " + texte);
         }
+        if (lastHeaderOnline != null && lastHeaderOnline != online) PegaseSheets.haptic(headerStatusDot);
         lastHeaderOnline = online;
+    }
+
+    /** Tap sur le statut : explication, et Tailscale à ouvrir si le PC ne répond pas. */
+    private void expliquerMoteur() {
+        moteurSondeAt = 0;   // nouvelle sonde au prochain tic
+        if (moteurSonde == com.pegasuscorp.orbe.llm.LocalLlmServer.Moteur.TELEPHONE
+                && com.pegasuscorp.orbe.llm.LocalLlmServer.get(this).pcConfigure()) {
+            Intent ts = getPackageManager().getLaunchIntentForPackage("com.tailscale.ipn");
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Le PC ne répond pas")
+                    .setMessage("Je réfléchis sur le téléphone, plus lentement. Souvent, c'est Tailscale "
+                            + "qui est coupé sur le téléphone, ou le PC qui est éteint.")
+                    .setPositiveButton(ts != null ? "Ouvrir Tailscale" : "OK", (dlg, w) -> {
+                        if (ts != null) startActivity(ts);
+                    })
+                    .setNegativeButton("Plus tard", null)
+                    .show();
+        } else {
+            Toast.makeText(this, String.valueOf(headerStatusDot.getText()), Toast.LENGTH_SHORT).show();
+        }
     }
 
     /** Appelé par PegaseInterfaceState quand le modèle Piper change. */
@@ -576,30 +653,33 @@ public class PegaseInterfaceActivity extends AppCompatActivity implements Pegase
         return null;
     }
 
-    private Button makeTabButton(LinearLayout row, String label, int tabIndex) {
-        Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextSize(16);
-        b.setIncludeFontPadding(false);
-        b.setMinHeight(dp(36));
-        b.setMinimumHeight(dp(36));
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setPadding(dp(4), dp(6), dp(4), dp(6));
-        b.setStateListAnimator(null);
-        b.setElevation(0f);
+    private android.widget.ImageButton makeTabButton(LinearLayout row, int icone, String nom, int tabIndex) {
+        android.widget.ImageButton b = new android.widget.ImageButton(this);
+        b.setImageResource(icone);
+        b.setContentDescription(nom);
+        b.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        b.setPadding(0, 0, 0, 0);
         b.setOnClickListener(v -> {
             if (viewModel.getActiveTabValue() == tabIndex) return;
             PegaseSheets.haptic(v);
             showTab(tabIndex);
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        if (tabIndex < PegaseInterfacePagerAdapter.TAB_COUNT - 1) {
-            lp.setMarginEnd(dp(4));
-        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        lp.setMargins(dp(6), 0, dp(6), 0);
         row.addView(b, lp);
+        return b;
+    }
+
+    /** Bouton rond à icône (réglages…) : fond carte, icône grise. */
+    private android.widget.ImageButton iconeRonde(int icone, String nom) {
+        android.widget.ImageButton b = new android.widget.ImageButton(this);
+        b.setImageResource(icone);
+        b.setContentDescription(nom);
+        b.setImageTintList(android.content.res.ColorStateList.valueOf(Color.parseColor(IfaceUi.C_MUTED)));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(Color.parseColor(IfaceUi.C_CARD));
+        b.setBackground(bg);
         return b;
     }
 
@@ -610,24 +690,14 @@ public class PegaseInterfaceActivity extends AppCompatActivity implements Pegase
     }
 
     private void styleTab(View v, boolean active) {
-        if (!(v instanceof Button)) return;
-        Button b = (Button) v;
-        b.animate().cancel();
-        b.setScaleX(1f);
-        b.setScaleY(1f);
+        if (!(v instanceof android.widget.ImageButton)) return;
+        android.widget.ImageButton b = (android.widget.ImageButton) v;
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(OrbeTokens.RADIUS_SM));
-        if (active) {
-            // Fond léger + trait cyan — sans scale (sinon le halo déborde hors écran).
-            bg.setColor(Color.parseColor("#1835D0DD"));
-            bg.setStroke(dp(1), Color.parseColor(IfaceUi.C_CYAN));
-            b.setTextColor(Color.parseColor(IfaceUi.C_CYAN));
-        } else {
-            bg.setColor(Color.TRANSPARENT);
-            bg.setStroke(0, Color.TRANSPARENT);
-            b.setTextColor(Color.parseColor(IfaceUi.C_MUTED));
-        }
+        bg.setCornerRadius(dp(22));
+        bg.setColor(active ? Color.parseColor(OrbeTokens.CARD_ACTIVE) : Color.TRANSPARENT);
         b.setBackground(bg);
+        b.setImageTintList(android.content.res.ColorStateList.valueOf(
+                Color.parseColor(active ? "#5FE1EC" : "#6F959C")));
     }
 
     private int dp(int v) {

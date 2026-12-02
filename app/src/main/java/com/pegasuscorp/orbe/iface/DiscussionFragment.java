@@ -1,5 +1,7 @@
 package com.pegasuscorp.orbe.iface;
 
+import com.pegasuscorp.orbe.R;
+
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
@@ -99,10 +101,11 @@ public class DiscussionFragment extends Fragment {
     private TextView memoryBannerView;
     private TextView contextGaugeView;
     private EditText chatInput;
-    private Button chatSendBtn;
+    private android.widget.ImageButton chatSendBtn;
+    private boolean sendBusy;
     /** Consignes envoyées pendant le tour en cours : affichées en bulle jusqu'à la fin du tour. */
     private final List<String> pendingSteeringNotes = new ArrayList<>();
-    private Button chatPttBtn;
+    private android.widget.ImageButton chatPttBtn;
     private TextView chatContextsLine;
     private TextView visionAttachBadge;
     private ThinkingView thinkingView;
@@ -239,18 +242,32 @@ public class DiscussionFragment extends Fragment {
         badgeLp.topMargin = dp(ctx, 6);
         root.addView(visionAttachBadge, badgeLp);
 
+        // Barre de saisie piste A : une pilule (champ, envoi si texte, menu « + », micro turquoise).
         LinearLayout inputRow = new LinearLayout(ctx);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(0, dp(ctx, 10), 0, 0);
-        root.addView(inputRow, matchWrap());
+        inputRow.setPadding(dp(ctx, 18), dp(ctx, 6), dp(ctx, 6), dp(ctx, 6));
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(ctx, 28));
+        pill.setColor(Color.parseColor(C_CARD));
+        pill.setStroke(dp(ctx, 1), Color.parseColor(OrbeTokens.SEP));
+        inputRow.setBackground(pill);
+        LinearLayout.LayoutParams rowLp = matchWrap();
+        rowLp.topMargin = dp(ctx, 10);
+        root.addView(inputRow, rowLp);
 
         chatInput = new EditText(ctx);
         chatInput.setHint("Écris à Pégase…");
-        chatInput.setHintTextColor(Color.parseColor("#55FFFFFF"));
-        chatInput.setTextColor(Color.WHITE);
-        chatInput.setBackgroundColor(Color.parseColor(C_CARD));
-        chatInput.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
+        chatInput.setHintTextColor(Color.parseColor("#6F959C"));
+        chatInput.setTextColor(Color.parseColor("#E6F4F6"));
+        chatInput.setTextSize(15);
+        chatInput.setBackgroundColor(Color.TRANSPARENT);
+        chatInput.setPadding(0, dp(ctx, 8), dp(ctx, 4), dp(ctx, 8));
+        chatInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void afterTextChanged(android.text.Editable e) { majBoutonEnvoi(); }
+        });
         chatInput.setMinHeight(dp(ctx, 44));
         chatInput.setMaxLines(4);
         chatInput.setInputType(InputType.TYPE_CLASS_TEXT
@@ -279,8 +296,18 @@ public class DiscussionFragment extends Fragment {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         inputRow.addView(chatInput, inputLp);
 
-        chatPttBtn = makeIconButton(ctx, "🎤");
-        chatPttBtn.setContentDescription(ctx.getString(com.pegasuscorp.orbe.R.string.voice_ptt_mic));
+        chatSendBtn = iconeBouton(ctx, R.drawable.ic_ui_send, "Envoyer", "#5FE1EC", null);
+        chatSendBtn.setOnClickListener(v -> sendTextChatMessage());
+        chatSendBtn.setVisibility(View.GONE);
+        inputRow.addView(chatSendBtn, new LinearLayout.LayoutParams(dp(ctx, 44), dp(ctx, 44)));
+
+        // « + » : nouvelle discussion, joindre un document, exporter… (menu existant)
+        android.widget.ImageButton convMenu = iconeBouton(ctx, R.drawable.ic_ui_plus, "Plus d'options", "#8FB4BB", null);
+        convMenu.setOnClickListener(v -> showConversationMenu());
+        inputRow.addView(convMenu, new LinearLayout.LayoutParams(dp(ctx, 44), dp(ctx, 44)));
+
+        chatPttBtn = iconeBouton(ctx, R.drawable.ic_ui_mic,
+                ctx.getString(com.pegasuscorp.orbe.R.string.voice_ptt_mic), "#06262B", "#3FD6E4");
         PttTouchHelper.attach(chatPttBtn, ctx, requireActivity(),
                 VoicePushToTalk.Channel.DISCUSSION, new VoicePushToTalk.Callback() {
                     @Override
@@ -296,21 +323,9 @@ public class DiscussionFragment extends Fragment {
                         chatPttBtn.setAlpha(listening ? 1f : 0.75f);
                     }
                 });
-        inputRow.addView(chatPttBtn);
-
-        chatSendBtn = makeIconButton(ctx, "↗");
-        chatSendBtn.setContentDescription("Envoyer");
-        chatSendBtn.setOnClickListener(v -> sendTextChatMessage());
-        inputRow.addView(chatSendBtn);
-
-        Button newDiscussionBtn = makeIconButton(ctx, "＋");
-        newDiscussionBtn.setContentDescription("Nouvelle discussion");
-        newDiscussionBtn.setOnClickListener(v -> confirmStartNewDiscussion());
-        inputRow.addView(newDiscussionBtn);
-
-        Button convMenu = makeIconButton(ctx, "⋮");
-        convMenu.setOnClickListener(v -> showConversationMenu());
-        inputRow.addView(convMenu);
+        LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(dp(ctx, 44), dp(ctx, 44));
+        micLp.setMarginStart(dp(ctx, 4));
+        inputRow.addView(chatPttBtn, micLp);
 
         refreshChatContextsLine();
         deliverPendingChatPhrase();
@@ -1504,8 +1519,32 @@ public class DiscussionFragment extends Fragment {
     private void setSendButtonBusy(boolean busy) {
         if (chatSendBtn == null) return;
         chatSendBtn.setEnabled(true);
-        chatSendBtn.setText(busy ? "⏹" : "↗");
+        sendBusy = busy;
+        chatSendBtn.setImageResource(busy ? R.drawable.ic_ui_stop : R.drawable.ic_ui_send);
         chatSendBtn.setContentDescription(busy ? "Arrêter" : "Envoyer");
+        majBoutonEnvoi();
+    }
+
+    /** Envoi visible seulement s'il y a du texte, ou pendant un tour (bouton « arrêter »). */
+    private void majBoutonEnvoi() {
+        if (chatSendBtn == null || chatInput == null) return;
+        boolean texte = chatInput.getText() != null && chatInput.getText().toString().trim().length() > 0;
+        chatSendBtn.setVisibility(texte || sendBusy ? View.VISIBLE : View.GONE);
+    }
+
+    /** Bouton rond à icône vectorielle (piste A) ; fond null = transparent. */
+    private static android.widget.ImageButton iconeBouton(Context ctx, int icone, String nom,
+            String teinte, String fond) {
+        android.widget.ImageButton b = new android.widget.ImageButton(ctx);
+        b.setImageResource(icone);
+        b.setContentDescription(nom);
+        b.setImageTintList(android.content.res.ColorStateList.valueOf(Color.parseColor(teinte)));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(fond == null ? Color.TRANSPARENT : Color.parseColor(fond));
+        b.setBackground(bg);
+        b.setPadding(0, 0, 0, 0);
+        return b;
     }
 
     /**

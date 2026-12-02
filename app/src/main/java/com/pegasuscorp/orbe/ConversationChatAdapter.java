@@ -332,7 +332,8 @@ public final class ConversationChatAdapter extends RecyclerView.Adapter<Recycler
             });
             com.pegasuscorp.orbe.iface.ThoughtStore.Thought thought =
                     com.pegasuscorp.orbe.iface.ThoughtStore.find(msg.text);
-            String summary = toolsSummary(card);
+            // Piste A : le moteur (PC / téléphone) est dans l'en-tête, plus sous chaque réponse.
+            String summary = toolsOnlySummary(card);
             if (thought != null) {
                 summary = "💭 Réflexion · " + thought.seconds + " s " + (isExpanded ? "▾" : "▸")
                         + (summary.isEmpty() ? "" : "   " + summary);
@@ -342,7 +343,10 @@ public final class ConversationChatAdapter extends RecyclerView.Adapter<Recycler
             toolsSummary.setOnClickListener(v -> onToggle.run());
             boolean hallu = card != null && card.potentialHallucination;
             warn.setVisibility(hallu ? View.VISIBLE : View.GONE);
-            toggle.setText(isExpanded ? "🔍 ▲" : "🔍");
+            toggle.setText("");
+            toggle.setAlpha(isExpanded ? 1f : 0.85f);
+            toggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(
+                    android.graphics.Color.parseColor(isExpanded ? "#5FE1EC" : "#6F959C")));
             toggle.setOnClickListener(v -> onToggle.run());
             warn.setOnClickListener(v -> onToggle.run());
 

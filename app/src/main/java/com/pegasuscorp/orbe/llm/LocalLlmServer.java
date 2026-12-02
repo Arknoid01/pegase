@@ -479,6 +479,25 @@ public final class LocalLlmServer {
         }
     }
 
+    /** Où Orbe réfléchirait maintenant (en-tête de la discussion, piste A). */
+    public enum Moteur { PC, TELEPHONE, AUCUN }
+
+    /**
+     * Sonde sans effet de bord (pas de réveil, état inchangé) : le PC répond-il, sinon le modèle du
+     * téléphone est-il installé ? Bloquant ≤ 1,5 s : hors thread UI. Point 5 du 2026-12-02 :
+     * Tailscale coupé sur le téléphone = repli local silencieux pendant des heures.
+     */
+    public Moteur sonde() {
+        String r = benchForceLocal || forceLocalFond ? null : getRemoteUrl(app);
+        if (r != null && remoteHealthy(r)) return Moteur.PC;
+        return isAvailable() ? Moteur.TELEPHONE : Moteur.AUCUN;
+    }
+
+    /** Un PC est-il configuré (adresse du pont renseignée) ? */
+    public boolean pcConfigure() {
+        return getRemoteUrl(app) != null;
+    }
+
     private boolean remoteHealthy(String url) {
         try {
             JSONObject h = HttpJson.get(url + "/health", null, 1500, 1500);

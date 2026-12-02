@@ -65,7 +65,7 @@ public class FloatingOrbService extends Service {
     private static final int NOTIF_ID = 42;
     private static final int VOICE_ORB_PX = 160;
     private static final int COPILOT_ORB_PX = 56;
-    private static final int BUBBLE_W_DP = 300;
+    private static final int BUBBLE_W_DP = 340;   // piste A : bulle plus large (2026-12-02)
     private static final int BUBBLE_H_DP = 380;
 
     private static volatile boolean running;

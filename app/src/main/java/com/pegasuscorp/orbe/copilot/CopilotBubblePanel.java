@@ -1,6 +1,7 @@
 package com.pegasuscorp.orbe.copilot;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -49,7 +50,8 @@ public final class CopilotBubblePanel extends FrameLayout {
         super(ctx);
         density = ctx.getResources().getDisplayMetrics().density;
         setBackground(bubbleBg());
-        setPadding(dp(10), dp(10), dp(10), dp(10));
+        setPadding(dp(16), dp(14), dp(16), dp(16));
+        setElevation(dp(12));
 
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -60,19 +62,26 @@ public final class CopilotBubblePanel extends FrameLayout {
         header.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(header, lpMatchWrap());
 
+        // Piste A : petite orbe + « Pégase » + fermer rond.
+        View miniOrb = new View(ctx);
+        miniOrb.setBackgroundResource(R.drawable.orbe_mini);
+        LinearLayout.LayoutParams orbLp = new LinearLayout.LayoutParams(dp(28), dp(28));
+        orbLp.rightMargin = dp(10);
+        header.addView(miniOrb, orbLp);
+
         TextView title = new TextView(ctx);
         title.setText(ctx.getString(R.string.copilot_title));
-        title.setTextColor(OrbeTokens.COLOR_CYAN);
-        title.setTextSize(14);
+        title.setTextColor(Color.parseColor("#E6F4F6"));
+        title.setTextSize(16);
         title.setTypeface(OrbeTokens.typeMedium());
         header.addView(title, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView closeBtn = actionChip(ctx, "✕");
-        closeBtn.setTextColor(OrbeTokens.COLOR_MUTED);
+        android.widget.ImageButton closeBtn = rond(ctx, R.drawable.ic_ui_close, "Fermer", "#8FB4BB",
+                OrbeTokens.CARD);
         closeBtn.setOnClickListener(v -> {
             if (listener != null) listener.onClose();
         });
-        header.addView(closeBtn, lpWrap());
+        header.addView(closeBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
         statusView = new TextView(ctx);
         statusView.setTextColor(OrbeTokens.COLOR_MUTED);
@@ -98,6 +107,14 @@ public final class CopilotBubblePanel extends FrameLayout {
         root.addView(actions, lpMatchWrap());
 
         TextView capBtn = actionChip(ctx, ctx.getString(R.string.copilot_action_screen));
+        android.graphics.drawable.Drawable cam = ctx.getDrawable(R.drawable.ic_ui_camera);
+        if (cam != null) {
+            cam = cam.mutate();
+            cam.setTint(Color.parseColor("#5FE1EC"));
+            cam.setBounds(0, 0, dp(16), dp(16));
+            capBtn.setCompoundDrawablesRelative(cam, null, null, null);
+            capBtn.setCompoundDrawablePadding(dp(6));
+        }
         capBtn.setOnClickListener(v -> {
             if (listener != null) listener.onCaptureScreen();
         });
@@ -118,17 +135,19 @@ public final class CopilotBubblePanel extends FrameLayout {
         LinearLayout inputRow = new LinearLayout(ctx);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
+        inputRow.setBackground(inputBg());
+        inputRow.setPadding(dp(2), dp(4), dp(4), dp(4));
         LinearLayout.LayoutParams inputRowLp = lpMatchWrap();
-        inputRowLp.topMargin = dp(6);
+        inputRowLp.topMargin = dp(12);
         root.addView(inputRow, inputRowLp);
 
         input = new EditText(ctx);
         input.setHint(ctx.getString(R.string.copilot_hint_message));
-        input.setHintTextColor(OrbeTokens.COLOR_MUTED);
-        input.setTextColor(OrbeTokens.COLOR_TEXT);
-        input.setTextSize(14);
-        input.setBackground(inputBg());
-        input.setPadding(dp(10), dp(8), dp(10), dp(8));
+        input.setHintTextColor(Color.parseColor("#6F959C"));
+        input.setTextColor(Color.parseColor("#E6F4F6"));
+        input.setTextSize(15);
+        input.setBackgroundColor(Color.TRANSPARENT);
+        input.setPadding(dp(14), dp(8), dp(4), dp(8));
         input.setMaxLines(3);
         input.setFocusable(true);
         input.setFocusableInTouchMode(true);
@@ -152,7 +171,7 @@ public final class CopilotBubblePanel extends FrameLayout {
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
         inputRow.addView(input, inputLp);
 
-        TextView pttBtn = actionChip(ctx, "🎤");
+        android.widget.ImageButton pttBtn = rond(ctx, R.drawable.ic_ui_mic, "", "#06262B", "#3FD6E4");
         pttBtn.setContentDescription(ctx.getString(R.string.voice_ptt_mic));
         PttTouchHelper.attach(pttBtn, ctx, null, VoicePushToTalk.Channel.COPILOT,
                 new VoicePushToTalk.Callback() {
@@ -166,14 +185,12 @@ public final class CopilotBubblePanel extends FrameLayout {
                         pttBtn.setAlpha(listening ? 1f : 0.6f);
                     }
                 });
-        LinearLayout.LayoutParams pttLp = actionLp();
-        inputRow.addView(pttBtn, pttLp);
-
-        TextView sendBtn = actionChip(ctx, "➤");
+        android.widget.ImageButton sendBtn = rond(ctx, R.drawable.ic_ui_send, "Envoyer", "#5FE1EC", null);
         sendBtn.setOnClickListener(v -> submitInput());
-        LinearLayout.LayoutParams sendLp = actionLp();
-        sendLp.leftMargin = dp(6);
-        inputRow.addView(sendBtn, sendLp);
+        inputRow.addView(sendBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout.LayoutParams pttLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        pttLp.leftMargin = dp(4);
+        inputRow.addView(pttBtn, pttLp);
 
         addWelcome();
     }
@@ -509,10 +526,11 @@ public final class CopilotBubblePanel extends FrameLayout {
     private TextView createBubbleView(String text, boolean user) {
         TextView bubble = new TextView(getContext());
         bubble.setText(text);
-        bubble.setTextSize(13);
-        bubble.setTextColor(OrbeTokens.COLOR_TEXT);
+        bubble.setTextSize(15);
+        bubble.setLineSpacing(dp(3), 1f);
+        bubble.setTextColor(Color.parseColor(user ? "#E6F4F6" : "#D7EEF1"));
         if (user) {
-            bubble.setPadding(dp(10), dp(6), dp(10), dp(6));
+            bubble.setPadding(dp(14), dp(8), dp(14), dp(8));
             bubble.setBackground(bubbleBg(true));
         } else {
             // réponse de Pégase : texte sur le fond, sans bulle (couleurs inchangées)
@@ -561,32 +579,34 @@ public final class CopilotBubblePanel extends FrameLayout {
     private TextView actionChip(Context ctx, String label) {
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextColor(OrbeTokens.COLOR_CYAN);
-        tv.setTextSize(12);
-        tv.setPadding(dp(8), dp(4), dp(8), dp(4));
+        tv.setTextColor(Color.parseColor("#C7E7EB"));
+        tv.setTextSize(13);
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setMinHeight(dp(38));
+        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
         tv.setBackground(chipBg());
         return tv;
     }
 
     private GradientDrawable bubbleBg() {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(OrbeTokens.COLOR_CARD);
-        d.setCornerRadius(dp(14));
+        d.setColor(OrbeTokens.COLOR_BG);
+        d.setCornerRadius(dp(28));
         d.setStroke(dp(1), OrbeTokens.COLOR_SEP);
         return d;
     }
 
     private GradientDrawable bubbleBg(boolean user) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(user ? OrbeTokens.COLOR_USER_BUBBLE : OrbeTokens.COLOR_CARD_ACTIVE);
-        d.setCornerRadius(dp(12));
+        d.setColor(user ? OrbeTokens.COLOR_USER_BUBBLE : OrbeTokens.COLOR_CARD);
+        d.setCornerRadius(dp(18));
         return d;
     }
 
     private GradientDrawable chipBg() {
         GradientDrawable d = new GradientDrawable();
         d.setColor(OrbeTokens.COLOR_CHIP_BG);
-        d.setCornerRadius(dp(8));
+        d.setCornerRadius(dp(20));
         d.setStroke(dp(1), OrbeTokens.COLOR_CHIP_STROKE);
         return d;
     }
@@ -594,9 +614,23 @@ public final class CopilotBubblePanel extends FrameLayout {
     private GradientDrawable inputBg() {
         GradientDrawable d = new GradientDrawable();
         d.setColor(OrbeTokens.COLOR_INPUT_BG);
-        d.setCornerRadius(dp(10));
+        d.setCornerRadius(dp(26));
         d.setStroke(dp(1), OrbeTokens.COLOR_SEP);
         return d;
+    }
+
+    /** Bouton rond à icône (piste A) ; fond null = transparent. */
+    private android.widget.ImageButton rond(Context ctx, int icone, String nom, String teinte, String fond) {
+        android.widget.ImageButton b = new android.widget.ImageButton(ctx);
+        b.setImageResource(icone);
+        if (!nom.isEmpty()) b.setContentDescription(nom);
+        b.setImageTintList(android.content.res.ColorStateList.valueOf(Color.parseColor(teinte)));
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(fond == null ? Color.TRANSPARENT : Color.parseColor(fond));
+        b.setBackground(d);
+        b.setPadding(0, 0, 0, 0);
+        return b;
     }
 
     private int dp(int v) {
