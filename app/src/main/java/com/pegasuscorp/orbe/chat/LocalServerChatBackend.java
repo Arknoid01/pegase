@@ -300,6 +300,13 @@ public final class LocalServerChatBackend implements ChatBackend {
         // Reproche (« à côté de la plaque ») ou fausse prémisse (« mon téléphone c'est un iPhone ») :
         // pas de réponse toute faite de la banque, une consigne précise au modèle.
         final boolean reproche = Premisses.reproche(user);
+        // Organisation (tâches + temps) et problème chiffré : le code calcule, le modèle explique,
+        // jamais une réponse toute faite de la banque.
+        final Organisation.Demande orga = Organisation.demande(user, userTurnsBefore(history, user));
+        final String calculs = Calculs.ligne(user);
+        final boolean raisonne = orga != null || !calculs.isEmpty();
+        if (orga != null) Log.i(TAG, "organisation : " + orga.taches.size() + " tâche(s), " + orga.minutes + " min");
+        if (!calculs.isEmpty()) Log.i(TAG, "problème chiffré : calculs du code");
         final Premisses.Premisse premisseObj = botEtat != null && botEtat.fiches() != null
                 ? Premisses.detecte(user, Premisses.avecAppareil(botEtat.fiches().moi,
                         android.os.Build.MANUFACTURER, android.os.Build.MODEL)) : null;
@@ -333,7 +340,7 @@ public final class LocalServerChatBackend implements ChatBackend {
                 }
             }
         }
-        if (cb == null && chatbotEligible(user) && !reproche && premisse == null) {
+        if (cb == null && chatbotEligible(user) && !reproche && premisse == null && !raisonne) {
             bot = ChatbotStore.of(app).get();
             if (bot != null) {
                 cb = bot.decide(cle);
@@ -415,7 +422,7 @@ public final class LocalServerChatBackend implements ChatBackend {
         final boolean task = cb != null && !reformulate && cb.task;
 
         String web = null;
-        int need = reformulate ? WEB_NO : webNeed(user);
+        int need = reformulate || raisonne ? WEB_NO : webNeed(user);
         String query;
         String question = user;
         if (need != WEB_YES && lastWebQuery != null && QUESTION.matcher(user).find()
@@ -542,6 +549,8 @@ public final class LocalServerChatBackend implements ChatBackend {
         if (!reformulate) {
             u.append(Fond.ligne(user));   // comparaison / alternatives / apprendre : sur le fond
             // Sens lu de travers par le petit modèle (litote, énigme, blague, « en ») : dit en clair.
+            u.append(Organisation.ligne(orga));
+            u.append(calculs);
             String sens = Sens.lignes(user, precedentUser, userTurnsBefore(history, user));
             if (!sens.isEmpty()) {
                 Log.i(TAG, "sens précisé au modèle : " + clip(sens.trim()));
@@ -582,6 +591,7 @@ public final class LocalServerChatBackend implements ChatBackend {
                 .put("max_tokens", (reformulate ? longueur.tokensIdees
                         : task ? ChatbotVoice.MAX_TOKENS_TACHE
                         : shortVoice && web == null ? longueur.tokens
+                        : raisonne ? Math.max(ChatbotVoice.MAX_TOKENS_TACHE, maxReplyTokens(user, false))
                         : maxReplyTokens(user, web != null)) + (pc ? THOUGHT_TOKENS_PC : THOUGHT_TOKENS))
                 .put("id_slot", LocalLlmServer.CHAT_SLOT)
                 .put("cache_prompt", true)
@@ -675,6 +685,22 @@ public final class LocalServerChatBackend implements ChatBackend {
         if (!sansFausseAction.equals(out)) {
             Log.i(TAG, "fausse action retirée (« j'ai noté… » sans outil)");
             out = sansFausseAction;
+        }
+        // Plan sans toutes les tâches, sans durées ou hors du temps donné : le plan du code.
+        if (orga != null && !Organisation.planValide(out, orga)) {
+            String plan = Organisation.planDuCode(orga);
+            if (plan != null) {
+                Log.i(TAG, "organisation : plan du modèle incomplet ou hors temps, plan du code");
+                out = plan;
+            }
+        }
+        // Conclusion contraire au calcul (« tu peux… mais non ») : la phrase du code.
+        if (!calculs.isEmpty()) {
+            String juste = Calculs.corrige(out, userMessage);
+            if (!juste.equals(out)) {
+                Log.i(TAG, "problème chiffré : conclusion corrigée par le calcul");
+                out = juste;
+            }
         }
         // Reproche : l'excuse est écrite par le code, le modèle a répondu au message d'avant.
         if (reproche) {

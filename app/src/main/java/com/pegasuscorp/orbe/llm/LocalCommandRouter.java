@@ -303,6 +303,11 @@ public final class LocalCommandRouter {
             if (Pattern.compile(r[1]).matcher(f).find()) out.add(r[0]);
         }
         if (out.contains("f1") && !estDemandeF1(f)) out.remove("f1");
+        // « Réorganise mon planning, je n'ai que 2 h » : il organise ses tâches, il ne lit pas l'agenda.
+        if (com.pegasuscorp.orbe.chat.Organisation.estOrganisation(userText)) {
+            out.remove("agenda");
+            out.remove("notepad");
+        }
         if (Q_MSG_UNREAD.matcher(f).find()) {
             out.add("messageries");
             out.remove("sms");
